@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>JSDoc: Source: front-proj/frontend/src/components/ShareModal.jsx</title>
+
+    <script src="scripts/prettify/prettify.js"> </script>
+    <script src="scripts/prettify/lang-css.js"> </script>
+    <!--[if lt IE 9]>
+      <script src="//html5shiv.googlecode.com/svn/trunk/html5.js"></script>
+    <![endif]-->
+    <link type="text/css" rel="stylesheet" href="styles/prettify-tomorrow.css">
+    <link type="text/css" rel="stylesheet" href="styles/jsdoc-default.css">
+</head>
+
+<body>
+
+<div id="main">
+
+    <h1 class="page-title">Source: front-proj/frontend/src/components/ShareModal.jsx</h1>
+
+    
+
+
+
+    
+    <section>
+        <article>
+            <pre class="prettyprint source linenums"><code>import React, { useState, useEffect } from 'react';
+import axios from 'axios';
+import { X, Share2, Link, Copy, Mail, Users, Trash2, Check, UserPlus } from 'lucide-react';
+import UserAvatar from './UserAvatar';
+
+/**
+ * @file ShareModal.jsx
+ * @brief Modal window for sharing a file or folder with contacts, by email, or via public link.
+ */
+
+/**
+ * @brief Renders the access management modal for a file or folder.
+ * @param {Object} props - Component props.
+ * @returns {JSX.Element|null}
+ */
+export default function ShareModal({ isOpen, onClose, selectedItem, shareItemType, user, contacts, fetchMyStorage, showToast }) {
+  const [shareToken, setShareToken] = useState(null);
+  const [shareEmailInput, setShareEmailInput] = useState('');
+  const [selectedRole, setSelectedRole] = useState('VIEWER');
+  const [accessList, setAccessList] = useState([]); 
+
+  const baseUrl = shareItemType === 'folder' ? '/api/folders' : '/api/files';
+
+  useEffect(() => {
+    if (isOpen &amp;&amp; selectedItem) {
+      setShareToken(selectedItem.publicToken || null);
+      loadAccessList();
+    }
+  }, [isOpen, selectedItem]);
+
+  const loadAccessList = async () => {
+    try {
+      const token = localStorage.getItem('token');
+      const res = await axios.get(`${baseUrl}/${selectedItem.id}/access`, { headers: { Authorization: `Bearer ${token}` } });
+      setAccessList(res.data);
+    } catch (err) {}
+  };
+
+  const handleTogglePublicLink = async () => {
+    if (shareItemType === 'folder') return showToast('Публічні посилання для папок поки недоступні', 'error');
+    try {
+      const token = localStorage.getItem('token');
+      const res = await axios.post(`${baseUrl}/${selectedItem.id}/share/public`, {}, { headers: { Authorization: `Bearer ${token}` } });
+      setShareToken(res.data.publicToken); fetchMyStorage(); showToast(res.data.isPublic ? 'Створено' : 'Вимкнено');
+    } catch (err) { showToast('Помилка', 'error'); }
+  };
+
+  const handleShareWithContact = async (contactId) => {
+    try {
+      const token = localStorage.getItem('token');
+      await axios.post(`${baseUrl}/${selectedItem.id}/share/contact`, { contactId, role: selectedRole }, { headers: { 
+        Authorization: `Bearer ${token}` } });
+      showToast('Доступ надано'); loadAccessList();
+    } catch (err) { showToast(err.response?.data?.message || 'Помилка', 'error'); }
+  };
+
+  const handleShareByEmail = async (e) => {
+    e.preventDefault();
+    if (!shareEmailInput) return;
+    try {
+      const token = localStorage.getItem('token');
+      await axios.post(`${baseUrl}/${selectedItem.id}/share/email`, { email: shareEmailInput, 
+        role: selectedRole }, { headers: { Authorization: `Bearer ${token}` } });
+      showToast('Доступ надано'); setShareEmailInput(''); loadAccessList();
+    } catch (err) { showToast(err.response?.data?.message || 'Помилка', 'error'); }
+  };
+
+  const handleRevokeAccess = async (userId) => {
+    try {
+      const token = localStorage.getItem('token');
+      await axios.delete(`${baseUrl}/${selectedItem.id}/share/${userId}`, { headers: { Authorization: `Bearer ${token}` } });
+      showToast('Доступ закрито'); loadAccessList();
+    } catch (err) { showToast('Помилка', 'error'); }
+  };
+
+  if (!isOpen || !selectedItem) return null;
+  const canManageAccess = selectedItem.userId === user?.id || selectedItem.currentUserRole === 'EDITOR';
+
+  return (
+    &lt;div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center z-70 p-4" onMouseDown={onClose}>
+      &lt;div className="bg-white rounded-3xl shadow-2xl w-full max-w-xl overflow-hidden flex flex-col animate-in zoom-in-95" 
+      onMouseDown={(e) => e.stopPropagation()}>
+        &lt;div className="p-6 border-b border-slate-100 flex justify-between items-center">
+          &lt;h3 className="font-black text-xl text-slate-800 flex items-center gap-3">
+            &lt;Share2 className="text-indigo-500"/> Налаштування доступу&lt;/h3>
+          &lt;button onClick={onClose} className="bg-slate-100 border-none p-2 rounded-full hover:bg-slate-200">&lt;X size={20} />&lt;/button>
+        &lt;/div>
+        
+        &lt;div className="p-8 flex flex-col gap-6 bg-slate-50 max-h-[75vh] overflow-y-auto">
+          {canManageAccess &amp;&amp; (
+            &lt;div className="bg-white p-5 rounded-2xl border border-indigo-200">
+              &lt;h4 className="font-bold text-slate-800 mb-3 flex items-center gap-2">&lt;UserPlus size={18} 
+              className="text-indigo-500"/> Рівень доступу для нових користувачів&lt;/h4>
+              &lt;select value={selectedRole} onChange={e => setSelectedRole(e.target.value)} 
+              className="w-full px-4 py-2 bg-white border border-indigo-200 rounded-xl outline-none font-bold text-indigo-900 cursor-pointer">
+                &lt;option value="VIEWER">Читач (Тільки перегляд/скачування)&lt;/option>
+                &lt;option value="EDITOR">Співавтор (Може перейменовувати, видаляти, поширювати)&lt;/option>
+              &lt;/select>
+            &lt;/div>
+          )}
+
+          {shareItemType === 'file' &amp;&amp; canManageAccess &amp;&amp; (
+            &lt;div className="bg-white p-5 rounded-2xl border border-slate-200">
+              &lt;div className="flex justify-between items-center">&lt;h4 className="font-bold text-slate-800 flex items-center gap-2">
+                &lt;Link size={18} className="text-indigo-500"/> Публічне посилання&lt;/h4>&lt;button onClick={handleTogglePublicLink} 
+                className={`relative inline-flex h-6 w-11 items-center rounded-full border-none transition-colors ${shareToken ? 'bg-indigo-600' 
+                : 'bg-slate-300'}`}>
+                  &lt;span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${shareToken ? 'translate-x-6' 
+                    : 'translate-x-1'}`} />&lt;/button>&lt;/div>
+              {shareToken &amp;&amp; &lt;div className="flex gap-2 mt-4">&lt;input type="text" readOnly value={`http://localhost:5173/shared/${shareToken}`} 
+              className="flex-1 px-4 py-2 bg-slate-50 border rounded-xl text-sm font-mono outline-none" />&lt;button onClick={() => { 
+                navigator.clipboard.writeText(`http://localhost:5173/shared/${shareToken}`); showToast('Скопійовано!'); }} 
+                className="bg-indigo-100 text-indigo-700 p-2.5 rounded-xl border-none font-bold">&lt;Copy size={18}/>&lt;/button>&lt;/div>}
+            &lt;/div>
+          )}
+
+          {canManageAccess &amp;&amp; (
+            &lt;div className="bg-white p-5 rounded-2xl border border-slate-200">
+              &lt;h4 className="font-bold text-slate-800 mb-3 flex items-center gap-2">&lt;Users size={18} 
+              className="text-indigo-500"/> Поділитися з контактом&lt;/h4>
+              {contacts.length === 0 ? &lt;p className="text-sm text-slate-500">У вас немає контактів.&lt;/p> : (
+                &lt;div className="space-y-2 max-h-32 overflow-y-auto pr-1">
+                  {contacts.map(c => {
+                    const access = accessList.find(u => u.id === c.id);
+                    return (
+                      &lt;div key={c.id} className="flex justify-between items-center p-2 bg-slate-50 rounded-lg border border-slate-100">
+                        &lt;div className="flex items-center gap-2">&lt;UserAvatar userData={c} size="w-7 h-7 text-[10px]" />
+                        &lt;span className="text-sm font-bold text-slate-700">{c.firstName} {c.lastName || ''}&lt;/span>&lt;/div>
+                        {access ? &lt;span className={`text-xs font-bold px-2 py-1 rounded-md flex items-center gap-1 ${
+                          access.role === 'EDITOR' ? 'bg-amber-100 text-amber-700' : 'bg-emerald-50 text-emerald-600'}`}>&lt;Check size={12}/> {
+                            access.role === 'EDITOR' ? 'Співавтор' : 'Читач'}&lt;/span> 
+                                : &lt;button onClick={() => handleShareWithContact(c.id)} 
+                                className="bg-indigo-100 text-indigo-700 border-none px-3 py-1.5 rounded-md text-xs font-bold">Надати&lt;/button>}
+                      &lt;/div>
+                    );
+                  })}
+                &lt;/div>
+              )}
+            &lt;/div>
+          )}
+
+          &lt;div className="bg-white p-5 rounded-2xl border border-slate-200">
+            &lt;h4 className="font-bold text-slate-800 mb-3 flex items-center gap-2">&lt;Users size={18} className="text-indigo-500"/> Хто має доступ&lt;/h4>
+            {accessList.length === 0 ? &lt;p className="text-sm text-slate-500 font-medium">Поки що тільки автор.&lt;/p> : (
+              &lt;div className="space-y-3">
+                {accessList.map(u => (
+                  &lt;div key={u.id} className="flex items-center justify-between p-3 bg-slate-50 rounded-xl border border-slate-100">
+                    &lt;div className="flex items-center gap-3">&lt;UserAvatar userData={u} size="w-8 h-8 text-xs" />&lt;div>&lt;p 
+                    className="font-bold text-slate-700 text-sm leading-tight">{u.firstName} {u.lastName || ''}&lt;/p>&lt;p 
+                    className="text-[10px] uppercase font-bold text-slate-400">{u.role === 'EDITOR' ? 'Співавтор' : 'Читач'}&lt;/p>&lt;/div>&lt;/div>
+                    {canManageAccess &amp;&amp; &lt;button onClick={() => handleRevokeAccess(u.id)} 
+                    className="bg-rose-50 border-none text-rose-600 p-2 rounded-lg">&lt;Trash2 size={18}/>&lt;/button>}
+                  &lt;/div>
+                ))}
+              &lt;/div>
+            )}
+          &lt;/div>
+        &lt;/div>
+      &lt;/div>
+    &lt;/div>
+  );
+}</code></pre>
+        </article>
+    </section>
+
+
+
+
+</div>
+
+<nav>
+    <h2><a href="index.html">Home</a></h2><h3>Global</h3><ul><li><a href="global.html#ActionMenu">ActionMenu</a></li><li><a href="global.html#AudioGridCover">AudioGridCover</a></li><li><a href="global.html#addContact">addContact</a></li><li><a href="global.html#authMiddleware">authMiddleware</a></li><li><a href="global.html#cacheMiddleware">cacheMiddleware</a></li><li><a href="global.html#checkCooldown">checkCooldown</a></li><li><a href="global.html#confirmEmailChange">confirmEmailChange</a></li><li><a href="global.html#createFolder">createFolder</a></li><li><a href="global.html#deleteAccount">deleteAccount</a></li><li><a href="global.html#deleteContact">deleteContact</a></li><li><a href="global.html#deleteFile">deleteFile</a></li><li><a href="global.html#deleteFolder">deleteFolder</a></li><li><a href="global.html#downloadBulkFiles">downloadBulkFiles</a></li><li><a href="global.html#downloadFile">downloadFile</a></li><li><a href="global.html#downloadPublicFile">downloadPublicFile</a></li><li><a href="global.html#formatBytes">formatBytes</a></li><li><a href="global.html#formatDateTime">formatDateTime</a></li><li><a href="global.html#formatETA">formatETA</a></li><li><a href="global.html#getAvatarLetter">getAvatarLetter</a></li><li><a href="global.html#getContacts">getContacts</a></li><li><a href="global.html#getFileAccessList">getFileAccessList</a></li><li><a href="global.html#getFileExtension">getFileExtension</a></li><li><a href="global.html#getFileIcon">getFileIcon</a></li><li><a href="global.html#getFolderAccessList">getFolderAccessList</a></li><li><a href="global.html#getFolders">getFolders</a></li><li><a href="global.html#getMyFiles">getMyFiles</a></li><li><a href="global.html#getProfile">getProfile</a></li><li><a href="global.html#getPublicFileInfo">getPublicFileInfo</a></li><li><a href="global.html#getSharedFiles">getSharedFiles</a></li><li><a href="global.html#getSharedFolders">getSharedFolders</a></li><li><a href="global.html#googleAuth">googleAuth</a></li><li><a href="global.html#login">login</a></li><li><a href="global.html#moveFile">moveFile</a></li><li><a href="global.html#register">register</a></li><li><a href="global.html#renameFile">renameFile</a></li><li><a href="global.html#renameFolder">renameFolder</a></li><li><a href="global.html#requestEmailChange">requestEmailChange</a></li><li><a href="global.html#requestPasswordReset">requestPasswordReset</a></li><li><a href="global.html#resendVerification">resendVerification</a></li><li><a href="global.html#resetPassword">resetPassword</a></li><li><a href="global.html#respondToRequest">respondToRequest</a></li><li><a href="global.html#revokeAccess">revokeAccess</a></li><li><a href="global.html#revokeFolderAccess">revokeFolderAccess</a></li><li><a href="global.html#savePublicFile">savePublicFile</a></li><li><a href="global.html#searchUser">searchUser</a></li><li><a href="global.html#sendEmail">sendEmail</a></li><li><a href="global.html#shareFolderWithContact">shareFolderWithContact</a></li><li><a href="global.html#shareFolderWithEmail">shareFolderWithEmail</a></li><li><a href="global.html#shareWithContact">shareWithContact</a></li><li><a href="global.html#shareWithEmail">shareWithEmail</a></li><li><a href="global.html#togglePublicLink">togglePublicLink</a></li><li><a href="global.html#updateProfile">updateProfile</a></li><li><a href="global.html#uploadFile">uploadFile</a></li><li><a href="global.html#verifyEmailCode">verifyEmailCode</a></li></ul>
+</nav>
+
+<br class="clear">
+
+<footer>
+    Documentation generated by <a href="https://github.com/jsdoc/jsdoc">JSDoc 4.0.5</a> on Fri Dec 11 2026 10:28:52 GMT+0200 (Eastern European Standard Time)
+</footer>
+
+<script> prettyPrint(); </script>
+<script src="scripts/linenumber.js"> </script>
+</body>
+</html>

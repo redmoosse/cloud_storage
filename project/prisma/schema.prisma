@@ -1,0 +1,91 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Contact {
+  id        String   @id @default(uuid())
+  userId    String
+  contactId String
+  status    String   @default("PENDING")
+  createdAt DateTime @default(now())
+  contact   User     @relation("ContactOf", fields: [contactId], references: [id], onDelete: Cascade)
+  user      User     @relation("UserContacts", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, contactId])
+}
+
+model SharedFile {
+  id     String @id @default(uuid())
+  fileId String
+  userId String
+  role   String @default("VIEWER")
+  file   File   @relation(fields: [fileId], references: [id], onDelete: Cascade)
+  user   User   @relation("SharedFilesReceived", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([fileId, userId])
+}
+
+model User {
+  id                    String         @id @default(uuid())
+  email                 String         @unique
+  password              String
+  firstName             String?
+  lastName              String?
+  dob                   DateTime?
+  avatarUrl             String?
+  isEmailVerified       Boolean        @default(false)
+  verifyToken           String?        @unique
+  storageUsed           Int            @default(0)
+  createdAt             DateTime       @default(now())
+  contactRequests       Contact[]      @relation("ContactOf")
+  contacts              Contact[]      @relation("UserContacts")
+  files                 File[]
+  folders               Folder[]
+  sharedFilesReceived   SharedFile[]   @relation("SharedFilesReceived")
+  sharedFoldersReceived SharedFolder[] @relation("SharedFoldersReceived")
+}
+
+model Folder {
+  id         String         @id @default(uuid())
+  name       String
+  userId     String
+  parentId   String?
+  createdAt  DateTime       @default(now())
+  files      File[]
+  parent     Folder?        @relation("SubFolders", fields: [parentId], references: [id], onDelete: Cascade)
+  children   Folder[]       @relation("SubFolders")
+  user       User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sharedWith SharedFolder[]
+}
+
+model SharedFolder {
+  id       String @id @default(uuid())
+  folderId String
+  userId   String
+  role     String @default("VIEWER")
+  folder   Folder @relation(fields: [folderId], references: [id], onDelete: Cascade)
+  user     User   @relation("SharedFoldersReceived", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([folderId, userId])
+}
+
+model File {
+  id           String       @id @default(uuid())
+  originalName String
+  storageKey   String       @unique
+  mimeType     String
+  size         Int
+  iv           String
+  createdAt    DateTime     @default(now())
+  isPublic     Boolean      @default(false)
+  publicToken  String?      @unique
+  userId       String
+  folderId     String?
+  folder       Folder?      @relation(fields: [folderId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sharedWith   SharedFile[]
+}

@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>JSDoc: Source: front-proj/frontend/src/components/ContactsView.jsx</title>
+
+    <script src="scripts/prettify/prettify.js"> </script>
+    <script src="scripts/prettify/lang-css.js"> </script>
+    <!--[if lt IE 9]>
+      <script src="//html5shiv.googlecode.com/svn/trunk/html5.js"></script>
+    <![endif]-->
+    <link type="text/css" rel="stylesheet" href="styles/prettify-tomorrow.css">
+    <link type="text/css" rel="stylesheet" href="styles/jsdoc-default.css">
+</head>
+
+<body>
+
+<div id="main">
+
+    <h1 class="page-title">Source: front-proj/frontend/src/components/ContactsView.jsx</h1>
+
+    
+
+
+
+    
+    <section>
+        <article>
+            <pre class="prettyprint source linenums"><code>import React from 'react';
+import { Check, X, Trash2, Users } from 'lucide-react';
+import UserAvatar from './UserAvatar';
+
+/**
+ * @file ContactsView.jsx
+ * @brief Component for viewing, searching, adding, and deleting user contacts.
+ */
+
+/**
+ * @brief Renders the contacts and incoming contact requests management interface.
+ * @param {Object} props - Component props.
+ * @returns {JSX.Element}
+ */
+export default function ContactsView({
+  contactSearchEmail, setContactSearchEmail, handleSearchContact, contactSearchLoading,
+  contactSearchResult, handleAddContact, contactRequests = [], handleRespondRequest,
+  contacts = [], handleDeleteContact
+}) {
+  return (
+    &lt;div className="max-w-4xl animate-in fade-in duration-500">
+      &lt;h2 className="text-2xl font-black mb-8 text-slate-800 flex items-center gap-3">
+        &lt;Users className="text-indigo-600" size={28} /> Контакти
+      &lt;/h2>
+      
+      &lt;div className="flex gap-3 mb-10">
+        &lt;input 
+          type="email" 
+          placeholder="Введіть email для пошуку..." 
+          value={contactSearchEmail} 
+          onChange={e => setContactSearchEmail(e.target.value)} 
+          className="flex-1 px-5 py-3.5 bg-slate-50 border-2 border-slate-100 rounded-2xl outline-none 
+          text-sm focus:border-indigo-400 font-bold transition-all shadow-inner" 
+        />
+        &lt;button 
+          onClick={handleSearchContact} 
+          disabled={contactSearchLoading} 
+          className="bg-indigo-600 hover:bg-indigo-700 text-white border-none px-8 py-3.5 rounded-2xl 
+          text-sm font-black transition-all shadow-lg shadow-indigo-100 disabled:opacity-50"
+        >
+          {contactSearchLoading ? 'Пошук...' : 'Знайти'}
+        &lt;/button>
+      &lt;/div>
+
+      {contactSearchResult &amp;&amp; (
+        &lt;div className="flex items-center justify-between p-5 bg-indigo-50 border-2 border-indigo-100 rounded-3xl mb-10 animate-in zoom-in-95">
+          &lt;div className="flex items-center gap-4">
+            &lt;UserAvatar userData={contactSearchResult} size="w-12 h-12 text-lg" />
+            &lt;div>
+              &lt;p className="text-base font-black text-indigo-900">{contactSearchResult.firstName} {contactSearchResult.lastName || ''}&lt;/p>
+              &lt;p className="text-xs font-bold text-indigo-400">{contactSearchResult.email}&lt;/p>
+            &lt;/div>
+          &lt;/div>
+          &lt;button 
+            onClick={() => handleAddContact(contactSearchResult.id)} 
+            className="bg-indigo-600 text-white border-none px-6 py-2.5 rounded-xl text-xs font-black 
+            hover:bg-indigo-700 transition-all shadow-md"
+          >
+            Додати в контакти
+          &lt;/button>
+        &lt;/div>
+      )}
+
+      &lt;div className="grid grid-cols-1 lg:grid-cols-2 gap-10">
+        &lt;div className="space-y-4">
+          &lt;h3 className="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] ml-2">Вхідні запити ({contactRequests?.length || 0})&lt;/h3>
+          {(!contactRequests || contactRequests.length === 0) ? (
+            &lt;div className="p-6 text-center bg-slate-50 rounded-3xl border-2 border-dashed border-slate-200 
+            text-slate-400 font-bold text-sm">Нові запити відсутні&lt;/div>
+          ) : contactRequests.map(req => (
+            &lt;div key={req.requestId} className="flex justify-between items-center p-4 bg-white border-2 border-slate-50 
+            hover:border-indigo-100 rounded-2xl shadow-sm transition-all group">
+              &lt;div className="flex items-center gap-3">
+                &lt;UserAvatar userData={req.user} size="w-10 h-10 text-sm" />
+                &lt;p className="text-sm font-black text-slate-700">{req.user?.firstName}&lt;/p>
+              &lt;/div>
+              &lt;div className="flex gap-2">
+                &lt;button onClick={() => handleRespondRequest(req.requestId, 'ACCEPT')} className="p-2 text-emerald-600 
+                bg-emerald-50 hover:bg-emerald-500 hover:text-white rounded-xl transition-all border-none">&lt;Check size={20}/>&lt;/button>
+                &lt;button onClick={() => handleRespondRequest(req.requestId, 'REJECT')} className="p-2 text-rose-600 
+                bg-rose-50 hover:bg-rose-500 hover:text-white rounded-xl transition-all border-none">&lt;X size={20}/>&lt;/button>
+              &lt;/div>
+            &lt;/div>
+          ))}
+        &lt;/div>
+
+        &lt;div className="space-y-4">
+          &lt;h3 className="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] ml-2">Список контактів ({contacts?.length || 0})&lt;/h3>
+          {(!contacts || contacts.length === 0) ? (
+            &lt;div className="p-6 text-center bg-slate-50 rounded-3xl border-2 border-dashed
+             border-slate-200 text-slate-400 font-bold text-sm">Список порожній&lt;/div>
+          ) : contacts.map(c => (
+            &lt;div key={c.id} className="flex justify-between items-center p-4 bg-white border-2
+             border-slate-50 hover:border-slate-200 rounded-2xl shadow-sm transition-all group">
+              &lt;div className="flex items-center gap-3">
+                &lt;UserAvatar userData={c} size="w-10 h-10 text-sm" />
+                &lt;div>
+                  &lt;p className="text-sm font-black text-slate-800 leading-none">{c?.firstName} {c?.lastName || ''}&lt;/p>
+                  &lt;p className="text-[10px] font-bold text-slate-400 mt-1">{c?.email}&lt;/p>
+                &lt;/div>
+              &lt;/div>
+              &lt;button onClick={() => handleDeleteContact(c.id)} className="p-2 text-slate-300 hover:text-rose-600
+               hover:bg-rose-50 rounded-xl opacity-0 group-hover:opacity-100 transition-all border-none bg-transparent">&lt;Trash2 size={18}/>&lt;/button>
+            &lt;/div>
+          ))}
+        &lt;/div>
+      &lt;/div>
+    &lt;/div>
+  );
+}</code></pre>
+        </article>
+    </section>
+
+
+
+
+</div>
+
+<nav>
+    <h2><a href="index.html">Home</a></h2><h3>Global</h3><ul><li><a href="global.html#ActionMenu">ActionMenu</a></li><li><a href="global.html#AudioGridCover">AudioGridCover</a></li><li><a href="global.html#addContact">addContact</a></li><li><a href="global.html#authMiddleware">authMiddleware</a></li><li><a href="global.html#cacheMiddleware">cacheMiddleware</a></li><li><a href="global.html#checkCooldown">checkCooldown</a></li><li><a href="global.html#confirmEmailChange">confirmEmailChange</a></li><li><a href="global.html#createFolder">createFolder</a></li><li><a href="global.html#deleteAccount">deleteAccount</a></li><li><a href="global.html#deleteContact">deleteContact</a></li><li><a href="global.html#deleteFile">deleteFile</a></li><li><a href="global.html#deleteFolder">deleteFolder</a></li><li><a href="global.html#downloadBulkFiles">downloadBulkFiles</a></li><li><a href="global.html#downloadFile">downloadFile</a></li><li><a href="global.html#downloadPublicFile">downloadPublicFile</a></li><li><a href="global.html#formatBytes">formatBytes</a></li><li><a href="global.html#formatDateTime">formatDateTime</a></li><li><a href="global.html#formatETA">formatETA</a></li><li><a href="global.html#getAvatarLetter">getAvatarLetter</a></li><li><a href="global.html#getContacts">getContacts</a></li><li><a href="global.html#getFileAccessList">getFileAccessList</a></li><li><a href="global.html#getFileExtension">getFileExtension</a></li><li><a href="global.html#getFileIcon">getFileIcon</a></li><li><a href="global.html#getFolderAccessList">getFolderAccessList</a></li><li><a href="global.html#getFolders">getFolders</a></li><li><a href="global.html#getMyFiles">getMyFiles</a></li><li><a href="global.html#getProfile">getProfile</a></li><li><a href="global.html#getPublicFileInfo">getPublicFileInfo</a></li><li><a href="global.html#getSharedFiles">getSharedFiles</a></li><li><a href="global.html#getSharedFolders">getSharedFolders</a></li><li><a href="global.html#googleAuth">googleAuth</a></li><li><a href="global.html#login">login</a></li><li><a href="global.html#moveFile">moveFile</a></li><li><a href="global.html#register">register</a></li><li><a href="global.html#renameFile">renameFile</a></li><li><a href="global.html#renameFolder">renameFolder</a></li><li><a href="global.html#requestEmailChange">requestEmailChange</a></li><li><a href="global.html#requestPasswordReset">requestPasswordReset</a></li><li><a href="global.html#resendVerification">resendVerification</a></li><li><a href="global.html#resetPassword">resetPassword</a></li><li><a href="global.html#respondToRequest">respondToRequest</a></li><li><a href="global.html#revokeAccess">revokeAccess</a></li><li><a href="global.html#revokeFolderAccess">revokeFolderAccess</a></li><li><a href="global.html#savePublicFile">savePublicFile</a></li><li><a href="global.html#searchUser">searchUser</a></li><li><a href="global.html#sendEmail">sendEmail</a></li><li><a href="global.html#shareFolderWithContact">shareFolderWithContact</a></li><li><a href="global.html#shareFolderWithEmail">shareFolderWithEmail</a></li><li><a href="global.html#shareWithContact">shareWithContact</a></li><li><a href="global.html#shareWithEmail">shareWithEmail</a></li><li><a href="global.html#togglePublicLink">togglePublicLink</a></li><li><a href="global.html#updateProfile">updateProfile</a></li><li><a href="global.html#uploadFile">uploadFile</a></li><li><a href="global.html#verifyEmailCode">verifyEmailCode</a></li></ul>
+</nav>
+
+<br class="clear">
+
+<footer>
+    Documentation generated by <a href="https://github.com/jsdoc/jsdoc">JSDoc 4.0.5</a> on Fri Dec 11 2026 10:28:52 GMT+0200 (Eastern European Standard Time)
+</footer>
+
+<script> prettyPrint(); </script>
+<script src="scripts/linenumber.js"> </script>
+</body>
+</html>

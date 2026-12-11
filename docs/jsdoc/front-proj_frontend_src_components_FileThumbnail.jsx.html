@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>JSDoc: Source: front-proj/frontend/src/components/FileThumbnail.jsx</title>
+
+    <script src="scripts/prettify/prettify.js"> </script>
+    <script src="scripts/prettify/lang-css.js"> </script>
+    <!--[if lt IE 9]>
+      <script src="//html5shiv.googlecode.com/svn/trunk/html5.js"></script>
+    <![endif]-->
+    <link type="text/css" rel="stylesheet" href="styles/prettify-tomorrow.css">
+    <link type="text/css" rel="stylesheet" href="styles/jsdoc-default.css">
+</head>
+
+<body>
+
+<div id="main">
+
+    <h1 class="page-title">Source: front-proj/frontend/src/components/FileThumbnail.jsx</h1>
+
+    
+
+
+
+    
+    <section>
+        <article>
+            <pre class="prettyprint source linenums"><code>import React, { useState, useEffect } from 'react';
+import axios from 'axios';
+import { Image as ImageIcon, Film, FileText, Play } from 'lucide-react';
+
+const thumbCache = new Map();
+
+/**
+ * @file FileThumbnail.jsx
+ * @brief File thumbnail component (image preview, audio cover, or file type icon).
+ */
+
+/**
+ * @brief Renders a preview thumbnail for a file in list or grid view.
+ * @param {Object} props - Component props.
+ * @param {Object} props.file - File object.
+ * @returns {JSX.Element}
+ */
+export default function FileThumbnail({ file }) {
+  const [thumbUrl, setThumbUrl] = useState(() => thumbCache.get(file.id) || null);
+
+  useEffect(() => {
+    if (thumbCache.has(file.id)) {
+      setThumbUrl(thumbCache.get(file.id));
+      return;
+    }
+
+    const isImage = file.mimeType.startsWith('image/');
+    const isVideo = file.mimeType.startsWith('video/');
+    const isPdf = file.mimeType === 'application/pdf';
+
+    if (!(isImage || isVideo || isPdf)) return;
+
+    let isMounted = true;
+
+    const fetchThumb = async () => {
+      try {
+        const token = localStorage.getItem('token');
+        const res = await axios.get(`/api/files/${file.id}/download`, { 
+          headers: { Authorization: `Bearer ${token}` }, 
+          responseType: 'blob' 
+        });
+        
+        const objectUrl = window.URL.createObjectURL(res.data);
+        thumbCache.set(file.id, objectUrl);
+        
+        if (isMounted) {
+          setThumbUrl(objectUrl);
+        }
+      } catch (err) {
+        console.error("Помилка завантаження мініатюри", err);
+      }
+    };
+    
+    fetchThumb();
+    
+    return () => { 
+      isMounted = false;
+    };
+
+  }, [file.id, file.size, file.mimeType]); 
+
+  if (file.mimeType.startsWith('video/') &amp;&amp; thumbUrl) {
+    return (
+      &lt;div className="relative w-full h-full group">
+        &lt;video src={thumbUrl} className="w-full h-full object-cover" muted />
+        &lt;div className="absolute inset-0 flex items-center justify-center bg-black/20 group-hover:bg-black/40 transition-colors">
+          &lt;Play className="text-white fill-white shadow-xl" size={24} />
+        &lt;/div>
+      &lt;/div>
+    );
+  }
+
+  if (thumbUrl) {
+    if (file.mimeType === 'application/pdf') {
+      return (
+        &lt;div className="relative w-full h-full group overflow-hidden bg-white">
+          &lt;iframe 
+            src={`${thumbUrl}#toolbar=0&amp;navpanes=0&amp;scrollbar=0&amp;view=FitH`} 
+            className="w-full h-full border-0 pointer-events-none transition-transform duration-500 group-hover:scale-110" 
+            title={file.originalName}
+          />
+        &lt;/div>
+      );
+    }
+    return &lt;img src={thumbUrl} alt={file.originalName} className="w-full h-full object-cover transition-transform 
+    duration-500 group-hover:scale-110" />;
+  }
+  
+  if (file.mimeType === 'application/pdf') return &lt;FileText className="text-rose-500 opacity-50" size={32} />;
+  if (file.mimeType.startsWith('image/')) return &lt;ImageIcon className="text-indigo-500 opacity-50" size={32} />;
+  if (file.mimeType.startsWith('video/')) return &lt;Film className="text-violet-500 opacity-50" size={32} />;
+  return &lt;FileText className="text-slate-400 opacity-50" size={32} />;
+}</code></pre>
+        </article>
+    </section>
+
+
+
+
+</div>
+
+<nav>
+    <h2><a href="index.html">Home</a></h2><h3>Global</h3><ul><li><a href="global.html#ActionMenu">ActionMenu</a></li><li><a href="global.html#AudioGridCover">AudioGridCover</a></li><li><a href="global.html#addContact">addContact</a></li><li><a href="global.html#authMiddleware">authMiddleware</a></li><li><a href="global.html#cacheMiddleware">cacheMiddleware</a></li><li><a href="global.html#checkCooldown">checkCooldown</a></li><li><a href="global.html#confirmEmailChange">confirmEmailChange</a></li><li><a href="global.html#createFolder">createFolder</a></li><li><a href="global.html#deleteAccount">deleteAccount</a></li><li><a href="global.html#deleteContact">deleteContact</a></li><li><a href="global.html#deleteFile">deleteFile</a></li><li><a href="global.html#deleteFolder">deleteFolder</a></li><li><a href="global.html#downloadBulkFiles">downloadBulkFiles</a></li><li><a href="global.html#downloadFile">downloadFile</a></li><li><a href="global.html#downloadPublicFile">downloadPublicFile</a></li><li><a href="global.html#formatBytes">formatBytes</a></li><li><a href="global.html#formatDateTime">formatDateTime</a></li><li><a href="global.html#formatETA">formatETA</a></li><li><a href="global.html#getAvatarLetter">getAvatarLetter</a></li><li><a href="global.html#getContacts">getContacts</a></li><li><a href="global.html#getFileAccessList">getFileAccessList</a></li><li><a href="global.html#getFileExtension">getFileExtension</a></li><li><a href="global.html#getFileIcon">getFileIcon</a></li><li><a href="global.html#getFolderAccessList">getFolderAccessList</a></li><li><a href="global.html#getFolders">getFolders</a></li><li><a href="global.html#getMyFiles">getMyFiles</a></li><li><a href="global.html#getProfile">getProfile</a></li><li><a href="global.html#getPublicFileInfo">getPublicFileInfo</a></li><li><a href="global.html#getSharedFiles">getSharedFiles</a></li><li><a href="global.html#getSharedFolders">getSharedFolders</a></li><li><a href="global.html#googleAuth">googleAuth</a></li><li><a href="global.html#login">login</a></li><li><a href="global.html#moveFile">moveFile</a></li><li><a href="global.html#register">register</a></li><li><a href="global.html#renameFile">renameFile</a></li><li><a href="global.html#renameFolder">renameFolder</a></li><li><a href="global.html#requestEmailChange">requestEmailChange</a></li><li><a href="global.html#requestPasswordReset">requestPasswordReset</a></li><li><a href="global.html#resendVerification">resendVerification</a></li><li><a href="global.html#resetPassword">resetPassword</a></li><li><a href="global.html#respondToRequest">respondToRequest</a></li><li><a href="global.html#revokeAccess">revokeAccess</a></li><li><a href="global.html#revokeFolderAccess">revokeFolderAccess</a></li><li><a href="global.html#savePublicFile">savePublicFile</a></li><li><a href="global.html#searchUser">searchUser</a></li><li><a href="global.html#sendEmail">sendEmail</a></li><li><a href="global.html#shareFolderWithContact">shareFolderWithContact</a></li><li><a href="global.html#shareFolderWithEmail">shareFolderWithEmail</a></li><li><a href="global.html#shareWithContact">shareWithContact</a></li><li><a href="global.html#shareWithEmail">shareWithEmail</a></li><li><a href="global.html#togglePublicLink">togglePublicLink</a></li><li><a href="global.html#updateProfile">updateProfile</a></li><li><a href="global.html#uploadFile">uploadFile</a></li><li><a href="global.html#verifyEmailCode">verifyEmailCode</a></li></ul>
+</nav>
+
+<br class="clear">
+
+<footer>
+    Documentation generated by <a href="https://github.com/jsdoc/jsdoc">JSDoc 4.0.5</a> on Fri Dec 11 2026 10:28:52 GMT+0200 (Eastern European Standard Time)
+</footer>
+
+<script> prettyPrint(); </script>
+<script src="scripts/linenumber.js"> </script>
+</body>
+</html>

@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>JSDoc: Source: project/src/controllers/folderController.js</title>
+
+    <script src="scripts/prettify/prettify.js"> </script>
+    <script src="scripts/prettify/lang-css.js"> </script>
+    <!--[if lt IE 9]>
+      <script src="//html5shiv.googlecode.com/svn/trunk/html5.js"></script>
+    <![endif]-->
+    <link type="text/css" rel="stylesheet" href="styles/prettify-tomorrow.css">
+    <link type="text/css" rel="stylesheet" href="styles/jsdoc-default.css">
+</head>
+
+<body>
+
+<div id="main">
+
+    <h1 class="page-title">Source: project/src/controllers/folderController.js</h1>
+
+    
+
+
+
+    
+    <section>
+        <article>
+            <pre class="prettyprint source linenums"><code>/**
+ * @file folderController.js
+ * @brief Controller for creating, viewing, renaming, deleting, and sharing folders.
+ */
+
+const prisma = require('../prisma');
+const fsPromises = require('fs').promises;
+const path = require('path');
+const redisClient = require('../redisClient');
+
+/**
+ * @brief Creates a new folder in the user's storage.
+ * @param {Object} req - HTTP request (body: name, parentId).
+ * @param {Object} res - HTTP response.
+ * @returns {Promise&lt;void>}
+ */
+const createFolder = async (req, res) => {
+    try {
+        const { name, parentId } = req.body;
+        const folder = await prisma.folder.create({ data: { name, parentId: parentId || null, userId: req.user.id } });
+        res.status(201).json(folder);
+    } catch (error) { res.status(500).json({ message: 'Помилка створення папки' }); }
+};
+
+/**
+ * @brief Returns the list of folders owned by the current user.
+ * @param {Object} req - HTTP request (query: parentId).
+ * @param {Object} res - HTTP response.
+ * @returns {Promise&lt;void>}
+ */
+const getFolders = async (req, res) => {
+    try {
+        let parentId = req.query.parentId;
+        if (parentId === 'null' || parentId === 'undefined' || !parentId) parentId = null;
+
+        if (!parentId) {
+            const folders = await prisma.folder.findMany({ where: { userId: req.user.id, parentId: null }, orderBy: { createdAt: 'desc' } });
+            return res.status(200).json(folders);
+        }
+
+        const parentFolder = await prisma.folder.findUnique({ where: { id: parentId } });
+        if (!parentFolder) return res.status(404).json({ message: 'Папку не знайдено' });
+
+        let hasAccess = parentFolder.userId === req.user.id;
+        if (!hasAccess) {
+            const shared = await prisma.sharedFolder.findFirst({ where: { folderId: parentId, userId: req.user.id } });
+            if (shared) hasAccess = true;
+        }
+        if (!hasAccess) return res.status(403).json({ message: 'Немає доступу' });
+
+        const folders = await prisma.folder.findMany({
+            where: { parentId: parentId },
+            include: { user: { select: { firstName: true, lastName: true, email: true, avatarUrl: true } } },
+            orderBy: { createdAt: 'desc' }
+        });
+        res.status(200).json(folders);
+    } catch (error) { res.status(500).json({ message: 'Помилка отримання папок' }); }
+};
+
+/**
+ * @brief Renames a folder.
+ * @param {Object} req - HTTP request (params: id, body: name).
+ * @param {Object} res - HTTP response.
+ * @returns {Promise&lt;void>}
+ */
+const renameFolder = async (req, res) => {
+    try {
+        const { newName } = req.body;
+        const folder = await prisma.folder.findUnique({ where: { id: req.params.id } });
+        if (!folder) return res.status(404).json({ message: 'Папку не знайдено' });
+
+        if (folder.userId !== req.user.id) {
+            const shared = await prisma.sharedFolder.findFirst({ where: { folderId: folder.id, userId: req.user.id, role: 'EDITOR' } });
+            if (!shared) return res.status(403).json({ message: 'Тільки власник або співавтор може перейменувати' });
+        }
+
+        await prisma.folder.update({ where: { id: folder.id }, data: { name: newName } });
+        res.status(200).json({ message: 'Перейменовано' });
+    } catch (error) { res.status(500).json({ message: 'Помилка' }); }
+};
+
+/**
+ * @brief Recursively deletes a folder, its subfolders, and all contained files.
+ * @param {Object} req - HTTP request (params: id).
+ * @param {Object} res - HTTP response.
+ * @returns {Promise&lt;void>}
+ */
+const deleteFolder = async (req, res) => {
+    try {
+        const folder = await prisma.folder.findUnique({ where: { id: req.params.id } });
+        if (!folder) return res.status(404).json({ message: 'Папку не знайдено' });
+
+        if (folder.userId !== req.user.id) {
+            const shared = await prisma.sharedFolder.findFirst({ where: { folderId: folder.id, userId: req.user.id, role: 'EDITOR' } });
+            if (!shared) return res.status(403).json({ message: 'Тільки власник або співавтор може видалити' });
+        }
+
+        let allFiles = [];
+        let totalSize = 0;
+
+        const collectFiles = async (fId) => {
+            const files = await prisma.file.findMany({ where: { folderId: fId } });
+            allFiles = allFiles.concat(files);
+            totalSize += files.reduce((acc, f) => acc + f.size, 0);
+
+            const subfolders = await prisma.folder.findMany({ where: { parentId: fId } });
+            for (const sub of subfolders) {
+                await collectFiles(sub.id);
+            }
+        };
+
+        await collectFiles(folder.id);
+
+        for (const file of allFiles) {
+            const filePath = path.join(__dirname, '../../uploads', file.storageKey);
+            try {
+                await fsPromises.unlink(filePath);
+            } catch (e) {
+                console.log(`[DELETE FOLDER] Файл відсутній на диску: ${filePath}`);
+            }
+        }
+
+        if (totalSize > 0) {
+            await prisma.user.update({
+                where: { id: folder.userId },
+                data: { storageUsed: { decrement: totalSize } }
+            });
+        }
+
+        await prisma.folder.delete({ where: { id: folder.id } });
+
+        await redisClient.del(`cache:/api/users/profile_${req.user.id}`);
+        await redisClient.del(`cache:/api/folders?parentId=null_${req.user.id}`);
+        if (folder.parentId) {
+            await redisClient.del(`cache:/api/folders?parentId=${folder.parentId}_${req.user.id}`);
+        }
+        await redisClient.del(`cache:/api/folders/shared_${req.user.id}`);
+
+        res.status(200).json({ message: 'Видалено' });
+    } catch (error) {
+        console.error('Помилка видалення папки:', error);
+        res.status(500).json({ message: 'Помилка' });
+    }
+};
+
+/**
+ * @brief Shares a folder with a selected contact.
+ * @param {Object} req - HTTP request (params: id, body: contactId).
+ * @param {Object} res - HTTP response.
+ * @returns {Promise&lt;void>}
+ */
+const shareFolderWithContact = async (req, res) => {
+    try {
+        const { contactId, role } = req.body;
+        const folderId = req.params.id;
+
+        const folder = await prisma.folder.findUnique({ where: { id: folderId } });
+        if (!folder) return res.status(404).json({ message: 'Папку не знайдено' });
+
+        if (contactId === folder.userId) return res.status(400).json({ message: 'Цей користувач є власником папки' });
+
+        if (folder.userId !== req.user.id) {
+            const shared = await prisma.sharedFolder.findFirst({ where: { folderId, userId: req.user.id, role: 'EDITOR' } });
+            if (!shared) return res.status(403).json({ message: 'Немає прав для поширення' });
+        }
+
+        const existing = await prisma.sharedFolder.findFirst({ where: { folderId, userId: contactId } });
+        if (existing) {
+            await prisma.sharedFolder.update({ where: { id: existing.id }, data: { role: role || 'VIEWER' } });
+        } else {
+            await prisma.sharedFolder.create({ data: { folderId, userId: contactId, role: role || 'VIEWER' } });
+        }
+        res.status(200).json({ message: 'Доступ надано' });
+    } catch (error) { res.status(500).json({ message: 'Помилка надання доступу' }); }
+};
+
+/**
+ * @brief Shares a folder with a user by their email address.
+ * @param {Object} req - HTTP request (params: id, body: email).
+ * @param {Object} res - HTTP response.
+ * @returns {Promise&lt;void>}
+ */
+const shareFolderWithEmail = async (req, res) => {
+    try {
+        const { email, role } = req.body;
+        const folderId = req.params.id;
+
+        const targetUser = await prisma.user.findUnique({ where: { email } });
+        if (!targetUser) return res.status(404).json({ message: 'Користувача з таким email не знайдено' });
+        if (targetUser.id === req.user.id) return res.status(400).json({ message: 'Не можна поділитися з собою' });
+
+        const folder = await prisma.folder.findUnique({ where: { id: folderId } });
+        if (!folder) return res.status(404).json({ message: 'Папку не знайдено' });
+
+        if (targetUser.id === folder.userId) return res.status(400).json({ message: 'Цей користувач є власником папки' });
+
+        if (folder.userId !== req.user.id) {
+            const shared = await prisma.sharedFolder.findFirst({ where: { folderId, userId: req.user.id, role: 'EDITOR' } });
+            if (!shared) return res.status(403).json({ message: 'Немає прав' });
+        }
+
+        const existing = await prisma.sharedFolder.findFirst({ where: { folderId, userId: targetUser.id } });
+        if (existing) {
+            await prisma.sharedFolder.update({ where: { id: existing.id }, data: { role: role || 'VIEWER' } });
+        } else {
+            await prisma.sharedFolder.create({ data: { folderId, userId: targetUser.id, role: role || 'VIEWER' } });
+        }
+        res.status(200).json({ message: 'Доступ надано' });
+    } catch (error) { res.status(500).json({ message: 'Помилка надання доступу' }); }
+};
+
+/**
+ * @brief Returns the list of users who have access to the folder.
+ * @param {Object} req - HTTP request (params: id).
+ * @param {Object} res - HTTP response.
+ * @returns {Promise&lt;void>}
+ */
+const getFolderAccessList = async (req, res) => {
+    try {
+        const shared = await prisma.sharedFolder.findMany({
+            where: { folderId: req.params.id },
+            include: { user: { select: { id: true, firstName: true, lastName: true, email: true, avatarUrl: true } } }
+        });
+        const users = shared.map(s => ({ ...s.user, role: s.role }));
+        res.status(200).json(users);
+    } catch (error) { res.status(500).json({ message: 'Помилка' }); }
+};
+
+/**
+ * @brief Revokes a specific user's access to a folder.
+ * @param {Object} req - HTTP request (params: id, userId).
+ * @param {Object} res - HTTP response.
+ * @returns {Promise&lt;void>}
+ */
+const revokeFolderAccess = async (req, res) => {
+    try {
+        const folderId = req.params.id;
+        const targetUserId = req.params.userId;
+
+        const folder = await prisma.folder.findUnique({ where: { id: folderId } });
+        if (folder.userId !== req.user.id) {
+            const shared = await prisma.sharedFolder.findFirst({ where: { folderId, userId: req.user.id, role: 'EDITOR' } });
+            if (!shared) return res.status(403).json({ message: 'Немає прав для видалення користувачів' });
+        }
+
+        await prisma.sharedFolder.deleteMany({ where: { folderId, userId: targetUserId } });
+        res.status(200).json({ message: 'Доступ закрито' });
+    } catch (error) { res.status(500).json({ message: 'Помилка' }); }
+};
+
+/**
+ * @brief Returns the list of folders shared with the current user.
+ * @param {Object} req - HTTP request.
+ * @param {Object} res - HTTP response.
+ * @returns {Promise&lt;void>}
+ */
+const getSharedFolders = async (req, res) => {
+    try {
+        const shared = await prisma.sharedFolder.findMany({
+            where: { userId: req.user.id },
+            include: { folder: { include: { user: true } } }
+        });
+
+        const formattedFolders = shared.filter(s => s.folder).map(s => {
+            const owner = s.folder.user;
+            return {
+                ...s.folder,
+                currentUserRole: s.role,
+                sharedBy: owner ? `${owner.firstName} ${owner.lastName || ''} (${owner.email})` : 'Невідомий',
+                user: owner
+            };
+        });
+        res.status(200).json(formattedFolders);
+    } catch (error) { res.status(500).json({ message: 'Помилка' }); }
+};
+
+module.exports = {
+    createFolder, getFolders, renameFolder, deleteFolder,
+    shareFolderWithContact, shareFolderWithEmail,
+    getFolderAccessList, revokeFolderAccess, getSharedFolders
+};</code></pre>
+        </article>
+    </section>
+
+
+
+
+</div>
+
+<nav>
+    <h2><a href="index.html">Home</a></h2><h3>Global</h3><ul><li><a href="global.html#ActionMenu">ActionMenu</a></li><li><a href="global.html#AudioGridCover">AudioGridCover</a></li><li><a href="global.html#addContact">addContact</a></li><li><a href="global.html#authMiddleware">authMiddleware</a></li><li><a href="global.html#cacheMiddleware">cacheMiddleware</a></li><li><a href="global.html#checkCooldown">checkCooldown</a></li><li><a href="global.html#confirmEmailChange">confirmEmailChange</a></li><li><a href="global.html#createFolder">createFolder</a></li><li><a href="global.html#deleteAccount">deleteAccount</a></li><li><a href="global.html#deleteContact">deleteContact</a></li><li><a href="global.html#deleteFile">deleteFile</a></li><li><a href="global.html#deleteFolder">deleteFolder</a></li><li><a href="global.html#downloadBulkFiles">downloadBulkFiles</a></li><li><a href="global.html#downloadFile">downloadFile</a></li><li><a href="global.html#downloadPublicFile">downloadPublicFile</a></li><li><a href="global.html#formatBytes">formatBytes</a></li><li><a href="global.html#formatDateTime">formatDateTime</a></li><li><a href="global.html#formatETA">formatETA</a></li><li><a href="global.html#getAvatarLetter">getAvatarLetter</a></li><li><a href="global.html#getContacts">getContacts</a></li><li><a href="global.html#getFileAccessList">getFileAccessList</a></li><li><a href="global.html#getFileExtension">getFileExtension</a></li><li><a href="global.html#getFileIcon">getFileIcon</a></li><li><a href="global.html#getFolderAccessList">getFolderAccessList</a></li><li><a href="global.html#getFolders">getFolders</a></li><li><a href="global.html#getMyFiles">getMyFiles</a></li><li><a href="global.html#getProfile">getProfile</a></li><li><a href="global.html#getPublicFileInfo">getPublicFileInfo</a></li><li><a href="global.html#getSharedFiles">getSharedFiles</a></li><li><a href="global.html#getSharedFolders">getSharedFolders</a></li><li><a href="global.html#googleAuth">googleAuth</a></li><li><a href="global.html#login">login</a></li><li><a href="global.html#moveFile">moveFile</a></li><li><a href="global.html#register">register</a></li><li><a href="global.html#renameFile">renameFile</a></li><li><a href="global.html#renameFolder">renameFolder</a></li><li><a href="global.html#requestEmailChange">requestEmailChange</a></li><li><a href="global.html#requestPasswordReset">requestPasswordReset</a></li><li><a href="global.html#resendVerification">resendVerification</a></li><li><a href="global.html#resetPassword">resetPassword</a></li><li><a href="global.html#respondToRequest">respondToRequest</a></li><li><a href="global.html#revokeAccess">revokeAccess</a></li><li><a href="global.html#revokeFolderAccess">revokeFolderAccess</a></li><li><a href="global.html#savePublicFile">savePublicFile</a></li><li><a href="global.html#searchUser">searchUser</a></li><li><a href="global.html#sendEmail">sendEmail</a></li><li><a href="global.html#shareFolderWithContact">shareFolderWithContact</a></li><li><a href="global.html#shareFolderWithEmail">shareFolderWithEmail</a></li><li><a href="global.html#shareWithContact">shareWithContact</a></li><li><a href="global.html#shareWithEmail">shareWithEmail</a></li><li><a href="global.html#togglePublicLink">togglePublicLink</a></li><li><a href="global.html#updateProfile">updateProfile</a></li><li><a href="global.html#uploadFile">uploadFile</a></li><li><a href="global.html#verifyEmailCode">verifyEmailCode</a></li></ul>
+</nav>
+
+<br class="clear">
+
+<footer>
+    Documentation generated by <a href="https://github.com/jsdoc/jsdoc">JSDoc 4.0.5</a> on Fri Dec 11 2026 10:28:52 GMT+0200 (Eastern European Standard Time)
+</footer>
+
+<script> prettyPrint(); </script>
+<script src="scripts/linenumber.js"> </script>
+</body>
+</html>

@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>JSDoc: Source: front-proj/frontend/src/pages/VerifyEmail.jsx</title>
+
+    <script src="scripts/prettify/prettify.js"> </script>
+    <script src="scripts/prettify/lang-css.js"> </script>
+    <!--[if lt IE 9]>
+      <script src="//html5shiv.googlecode.com/svn/trunk/html5.js"></script>
+    <![endif]-->
+    <link type="text/css" rel="stylesheet" href="styles/prettify-tomorrow.css">
+    <link type="text/css" rel="stylesheet" href="styles/jsdoc-default.css">
+</head>
+
+<body>
+
+<div id="main">
+
+    <h1 class="page-title">Source: front-proj/frontend/src/pages/VerifyEmail.jsx</h1>
+
+    
+
+
+
+    
+    <section>
+        <article>
+            <pre class="prettyprint source linenums"><code>import React, { useEffect, useState } from 'react';
+import { useParams, useNavigate } from 'react-router-dom';
+import axios from 'axios';
+import { ShieldCheck, XCircle, Loader2 } from 'lucide-react';
+
+/**
+ * @file VerifyEmail.jsx
+ * @brief Email verification page using a 6-digit verification code.
+ */
+
+/**
+ * @brief Email verification page component.
+ * @returns {JSX.Element}
+ */
+export default function VerifyEmail() {
+  const { token } = useParams();
+  const navigate = useNavigate();
+  const [status, setStatus] = useState('loading');
+  const [message, setMessage] = useState('');
+
+  useEffect(() => {
+    const verify = async () => {
+      try {
+        const response = await axios.get(`/api/users/verify-email/${token}`);
+        setStatus('success');
+        setMessage(response.data.message);
+      } catch (error) {
+        setStatus('error');
+        setMessage(error.response?.data?.message || 'Помилка підтвердження');
+      }
+    };
+    verify();
+  }, [token]);
+
+  return (
+    &lt;div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center p-4">
+      &lt;div className="bg-white p-8 md:p-12 rounded-[40px] shadow-2xl max-w-md w-full text-center animate-in zoom-in-95">
+        
+        {status === 'loading' &amp;&amp; (
+          &lt;div className="flex flex-col items-center">
+            &lt;Loader2 className="animate-spin text-indigo-500 mb-6" size={64} />
+            &lt;h2 className="text-2xl font-black text-slate-800">Перевірка токена...&lt;/h2>
+            &lt;p className="text-slate-500 font-medium mt-2">Будь ласка, зачекайте&lt;/p>
+          &lt;/div>
+        )}
+
+        {status === 'success' &amp;&amp; (
+          &lt;div className="flex flex-col items-center">
+            &lt;div className="w-24 h-24 bg-emerald-50 rounded-full flex items-center justify-center mb-6">
+              &lt;ShieldCheck className="text-emerald-500" size={48} />
+            &lt;/div>
+            &lt;h2 className="text-2xl font-black text-slate-800">Успішно!&lt;/h2>
+            &lt;p className="text-slate-500 font-bold mt-2">{message}&lt;/p>
+            &lt;button onClick={() => navigate('/dashboard')} 
+            className="mt-8 w-full bg-indigo-600 hover:bg-indigo-700 text-white font-black py-4 
+            rounded-2xl shadow-lg shadow-indigo-200 transition-all">
+              Перейти до Диску
+            &lt;/button>
+          &lt;/div>
+        )}
+
+        {status === 'error' &amp;&amp; (
+          &lt;div className="flex flex-col items-center">
+            &lt;div className="w-24 h-24 bg-rose-50 rounded-full flex items-center justify-center mb-6">
+              &lt;XCircle className="text-rose-500" size={48} />
+            &lt;/div>
+            &lt;h2 className="text-2xl font-black text-slate-800">Помилка&lt;/h2>
+            &lt;p className="text-slate-500 font-bold mt-2">{message}&lt;/p>
+            &lt;button onClick={() => navigate('/dashboard')} 
+            className="mt-8 w-full bg-slate-100 hover:bg-slate-200 text-slate-700 font-black py-4 rounded-2xl transition-all border-none">
+              Повернутися назад
+            &lt;/button>
+          &lt;/div>
+        )}
+
+      &lt;/div>
+    &lt;/div>
+  );
+}</code></pre>
+        </article>
+    </section>
+
+
+
+
+</div>
+
+<nav>
+    <h2><a href="index.html">Home</a></h2><h3>Global</h3><ul><li><a href="global.html#ActionMenu">ActionMenu</a></li><li><a href="global.html#AudioGridCover">AudioGridCover</a></li><li><a href="global.html#addContact">addContact</a></li><li><a href="global.html#authMiddleware">authMiddleware</a></li><li><a href="global.html#cacheMiddleware">cacheMiddleware</a></li><li><a href="global.html#checkCooldown">checkCooldown</a></li><li><a href="global.html#confirmEmailChange">confirmEmailChange</a></li><li><a href="global.html#createFolder">createFolder</a></li><li><a href="global.html#deleteAccount">deleteAccount</a></li><li><a href="global.html#deleteContact">deleteContact</a></li><li><a href="global.html#deleteFile">deleteFile</a></li><li><a href="global.html#deleteFolder">deleteFolder</a></li><li><a href="global.html#downloadBulkFiles">downloadBulkFiles</a></li><li><a href="global.html#downloadFile">downloadFile</a></li><li><a href="global.html#downloadPublicFile">downloadPublicFile</a></li><li><a href="global.html#formatBytes">formatBytes</a></li><li><a href="global.html#formatDateTime">formatDateTime</a></li><li><a href="global.html#formatETA">formatETA</a></li><li><a href="global.html#getAvatarLetter">getAvatarLetter</a></li><li><a href="global.html#getContacts">getContacts</a></li><li><a href="global.html#getFileAccessList">getFileAccessList</a></li><li><a href="global.html#getFileExtension">getFileExtension</a></li><li><a href="global.html#getFileIcon">getFileIcon</a></li><li><a href="global.html#getFolderAccessList">getFolderAccessList</a></li><li><a href="global.html#getFolders">getFolders</a></li><li><a href="global.html#getMyFiles">getMyFiles</a></li><li><a href="global.html#getProfile">getProfile</a></li><li><a href="global.html#getPublicFileInfo">getPublicFileInfo</a></li><li><a href="global.html#getSharedFiles">getSharedFiles</a></li><li><a href="global.html#getSharedFolders">getSharedFolders</a></li><li><a href="global.html#googleAuth">googleAuth</a></li><li><a href="global.html#login">login</a></li><li><a href="global.html#moveFile">moveFile</a></li><li><a href="global.html#register">register</a></li><li><a href="global.html#renameFile">renameFile</a></li><li><a href="global.html#renameFolder">renameFolder</a></li><li><a href="global.html#requestEmailChange">requestEmailChange</a></li><li><a href="global.html#requestPasswordReset">requestPasswordReset</a></li><li><a href="global.html#resendVerification">resendVerification</a></li><li><a href="global.html#resetPassword">resetPassword</a></li><li><a href="global.html#respondToRequest">respondToRequest</a></li><li><a href="global.html#revokeAccess">revokeAccess</a></li><li><a href="global.html#revokeFolderAccess">revokeFolderAccess</a></li><li><a href="global.html#savePublicFile">savePublicFile</a></li><li><a href="global.html#searchUser">searchUser</a></li><li><a href="global.html#sendEmail">sendEmail</a></li><li><a href="global.html#shareFolderWithContact">shareFolderWithContact</a></li><li><a href="global.html#shareFolderWithEmail">shareFolderWithEmail</a></li><li><a href="global.html#shareWithContact">shareWithContact</a></li><li><a href="global.html#shareWithEmail">shareWithEmail</a></li><li><a href="global.html#togglePublicLink">togglePublicLink</a></li><li><a href="global.html#updateProfile">updateProfile</a></li><li><a href="global.html#uploadFile">uploadFile</a></li><li><a href="global.html#verifyEmailCode">verifyEmailCode</a></li></ul>
+</nav>
+
+<br class="clear">
+
+<footer>
+    Documentation generated by <a href="https://github.com/jsdoc/jsdoc">JSDoc 4.0.5</a> on Fri Dec 11 2026 10:28:52 GMT+0200 (Eastern European Standard Time)
+</footer>
+
+<script> prettyPrint(); </script>
+<script src="scripts/linenumber.js"> </script>
+</body>
+</html>

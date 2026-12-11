@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>JSDoc: Source: front-proj/frontend/src/components/FileLists.jsx</title>
+
+    <script src="scripts/prettify/prettify.js"> </script>
+    <script src="scripts/prettify/lang-css.js"> </script>
+    <!--[if lt IE 9]>
+      <script src="//html5shiv.googlecode.com/svn/trunk/html5.js"></script>
+    <![endif]-->
+    <link type="text/css" rel="stylesheet" href="styles/prettify-tomorrow.css">
+    <link type="text/css" rel="stylesheet" href="styles/jsdoc-default.css">
+</head>
+
+<body>
+
+<div id="main">
+
+    <h1 class="page-title">Source: front-proj/frontend/src/components/FileLists.jsx</h1>
+
+    
+
+
+
+    
+    <section>
+        <article>
+            <pre class="prettyprint source linenums"><code>import React, { useState, useEffect, useRef } from 'react';
+import { Folder, FolderOpen, Share2, Edit2, Trash2, MoreVertical, Download, Music, Check } from 'lucide-react';
+import UserAvatar from './UserAvatar';
+import FileThumbnail from './FileThumbnail';
+import { formatDateTime, formatBytes, getFileExtension, getFileIcon } from '../utils/helpers';
+import axios from 'axios';
+import jsmediatags from "jsmediatags/dist/jsmediatags.min.js";
+import { createPortal } from 'react-dom';
+
+const MAX_PREVIEW_SIZE = 100 * 1024 * 1024;
+
+const globalCoverCache = new Map();
+const globalFetchingSet = new Set();
+
+/**
+ * @file FileLists.jsx
+ * @brief Component for displaying files and folders in list or grid mode with a context action menu.
+ */
+
+/**
+ * @brief Audio file cover component displayed in grid view.
+ * @param {Object} props - Component props.
+ * @returns {JSX.Element}
+ */
+const AudioGridCover = ({ file, sizeClass = "w-10 h-10" }) => {
+  const [cover, setCover] = useState(globalCoverCache.get(file.id) || null);
+
+  useEffect(() => {
+    const fileSize = Number(file.size);
+    if (!fileSize || fileSize > MAX_PREVIEW_SIZE) return;
+
+    if (globalCoverCache.has(file.id) || globalFetchingSet.has(file.id)) return;
+
+
+    let objectUrl = null;
+    const fetchCover = async () => {
+      globalFetchingSet.add(file.id);
+      try {
+        const token = localStorage.getItem('token');
+        const response = await axios.get(`/api/files/${file.id}/download`, {
+          headers: { Authorization: `Bearer ${token}` },
+          responseType: 'blob'
+        });
+        jsmediatags.read(response.data, {
+          onSuccess: function (tag) {
+            const picture = tag.tags.picture;
+            if (picture) {
+              const byteArray = new Uint8Array(picture.data);
+              const blob = new Blob([byteArray], { type: picture.format });
+              objectUrl = URL.createObjectURL(blob);
+              globalCoverCache.set(file.id, objectUrl);
+              setCover(objectUrl);
+            } else {
+              globalCoverCache.set(file.id, null);
+            }
+          },
+          onError: function () { globalCoverCache.set(file.id, null); }
+        });
+      } catch (e) {
+        globalCoverCache.set(file.id, null);
+      } finally {
+        globalFetchingSet.delete(file.id);
+      }
+    };
+    fetchCover();
+  }, [file.id, file.size]);
+
+  if (cover) {
+    return &lt;img src={cover} alt="Cover" className={`${sizeClass} object-cover rounded shadow-sm`} />;
+  }
+
+  return (
+    &lt;div className={`${sizeClass} bg-sky-50 rounded flex items-center justify-center`}>
+      &lt;Music className="text-sky-500" size={sizeClass.includes('w-10') ? 20 : 32} />
+    &lt;/div>
+  );
+};
+
+/**
+ * @brief Context action menu for a file or folder (share, rename, download, delete).
+ * @param {Object} props - Component props.
+ * @returns {JSX.Element}
+ */
+const ActionMenu = ({ item, itemType, user, activeTab, onShare, onRename, onDelete, onDownload, selectedItems }) => {
+  const [isOpen, setIsOpen] = useState(false);
+  const [coords, setCoords] = useState({ top: 0, left: 0 });
+  const buttonRef = useRef(null);
+
+  const canEdit = item.userId === user?.id || item.currentUserRole === 'EDITOR';
+  const isMultiSelect = selectedItems?.has(item.id) &amp;&amp; selectedItems?.size > 1;
+  const multiCount = selectedItems?.size || 0;
+
+  useEffect(() => {
+    const closeMenu = () => setIsOpen(false);
+    if (isOpen) {
+      document.addEventListener('mousedown', closeMenu);
+      window.addEventListener('scroll', closeMenu, true);
+    }
+    return () => {
+      document.removeEventListener('mousedown', closeMenu);
+      window.removeEventListener('scroll', closeMenu, true);
+    };
+  }, [isOpen]);
+
+  const openMenu = (e) => {
+    e.stopPropagation();
+    if (!isOpen &amp;&amp; buttonRef.current) {
+      const rect = buttonRef.current.getBoundingClientRect();
+      setCoords({ top: rect.bottom + 8, left: rect.right - 192 });
+    }
+    setIsOpen(!isOpen);
+  };
+
+  if (!canEdit &amp;&amp; activeTab === 'shared' &amp;&amp; itemType === 'folder') return null;
+
+  return (
+    &lt;>
+      &lt;button ref={buttonRef} onClick={openMenu} className={`p-1.5 rounded-lg border-none 
+        transition-colors cursor-pointer ${isOpen ? 'bg-indigo-100 text-indigo-700'
+          : 'bg-white/80 backdrop-blur-sm text-slate-500 hover:bg-slate-200 hover:text-slate-700 shadow-sm'}`}>
+        &lt;MoreVertical size={18} />
+      &lt;/button>
+
+      {isOpen &amp;&amp; document.body &amp;&amp; createPortal(
+        &lt;div className="fixed w-48 bg-white border border-slate-200 rounded-xl shadow-xl py-2 z-[99999]"
+          style={{ top: coords.top, left: coords.left }} onMouseDown={(e) => e.stopPropagation()}>
+          {itemType === 'file' &amp;&amp; (
+            &lt;button onClick={(e) => { e.stopPropagation(); setIsOpen(false); onDownload(item); }}
+              className="w-full text-left px-4 py-2 text-sm font-bold text-slate-700 hover:bg-slate-50 flex items-center gap-3 
+            border-none bg-transparent cursor-pointer">
+              &lt;Download size={16} /> {isMultiSelect ? `Скачати вибрані (${multiCount})` : 'Скачати'}
+            &lt;/button>
+          )}
+          {canEdit &amp;&amp; !isMultiSelect &amp;&amp; (
+            &lt;button onClick={(e) => { e.stopPropagation(); setIsOpen(false); onShare(item, itemType); }}
+              className="w-full text-left px-4 py-2 text-sm font-bold text-indigo-600 hover:bg-indigo-50 flex 
+            items-center gap-3 border-none bg-transparent cursor-pointer">
+              &lt;Share2 size={16} /> Поділитися
+            &lt;/button>
+          )}
+          {canEdit &amp;&amp; !isMultiSelect &amp;&amp; (
+            &lt;button onClick={(e) => { e.stopPropagation(); setIsOpen(false); onRename(item, itemType); }} className="w-full text-left 
+            px-4 py-2 text-sm font-bold text-emerald-600 hover:bg-emerald-50 flex items-center gap-3 border-none bg-transparent cursor-pointer">
+              &lt;Edit2 size={16} /> Перейменувати
+            &lt;/button>
+          )}
+          {canEdit &amp;&amp; (
+            &lt;button onClick={(e) => { e.stopPropagation(); setIsOpen(false); onDelete(item.id, itemType); }} className={`w-full 
+            text-left px-4 py-2 text-sm font-bold text-rose-600 hover:bg-rose-50 flex items-center gap-3 border-none bg-transparent 
+            cursor-pointer mt-1 ${!isMultiSelect ? 'border-t border-slate-50' : ''}`}>
+              &lt;Trash2 size={16} /> {isMultiSelect ? `Видалити вибрані (${multiCount})` : 'Видалити'}
+            &lt;/button>
+          )}
+        &lt;/div>,
+        document.body
+      )}
+    &lt;/>
+  );
+};
+
+/**
+ * @brief Main component for rendering files and folders in list or grid layout.
+ * @param {Object} props - Component props.
+ * @returns {JSX.Element}
+ */
+export default function FileLists({ viewMode, activeTab, localFilteredFolders, localFilteredFiles,
+  groupedGalleryFiles, handleFolderClick, handleDropFileToFolder, setSelectedFile, user, onShareClick,
+  onRenameClick, onDeleteClick, onDownloadClick, currentFolderRole, selectedItems, toggleSelection, clipboard }) {
+  const [dragOverFolderId, setDragOverFolderId] = useState(null);
+
+  const renderSafePreview = (file, sizeClass) => {
+    if (file.mimeType.startsWith('audio/')) {
+      return &lt;AudioGridCover file={file} sizeClass={sizeClass} />;
+    }
+    if ((file.mimeType.startsWith('image/') || file.mimeType.startsWith('video/')) &amp;&amp; file.size &lt;= MAX_PREVIEW_SIZE) {
+      return &lt;FileThumbnail file={file} />;
+    }
+    return &lt;div className="flex items-center justify-center w-full h-full scale-[1.5]">{getFileIcon(file.mimeType, file.originalName)}&lt;/div>;
+  };
+
+  return (
+    &lt;>
+      {(viewMode === 'compact' || viewMode === 'list') &amp;&amp; (
+        &lt;div className="w-full text-sm">
+          &lt;div className="flex items-center text-xs font-bold text-slate-500 border-b border-slate-200 pb-2 mb-1 px-4 gap-4">
+            &lt;div className="flex-1 min-w-0">Назва&lt;/div>
+            {activeTab === 'shared' &amp;&amp; &lt;div className="w-40 hidden lg:block shrink-0">Власник&lt;/div>}
+            &lt;div className="w-32 hidden sm:block shrink-0">Дата додання&lt;/div>
+            &lt;div className="w-20 shrink-0">Розмір&lt;/div>
+            &lt;div className="w-8 shrink-0">&lt;/div>
+          &lt;/div>
+
+          &lt;div className="flex flex-col">
+            {localFilteredFolders.map(folder => {
+              const isDragOver = dragOverFolderId === folder.id;
+              const isSelected = selectedItems.has(folder.id);
+
+              return (
+                &lt;div key={folder.id} onClick={() => handleFolderClick(folder)}
+                  onDragOver={(e) => { e.preventDefault(); e.currentTarget.classList.add('bg-indigo-50'); setDragOverFolderId(folder.id); }}
+                  onDragLeave={(e) => { e.currentTarget.classList.remove('bg-indigo-50'); setDragOverFolderId(null); }}
+                  onDrop={(e) => {
+                    e.currentTarget.classList.remove('bg-indigo-50'); setDragOverFolderId(null);
+                    handleDropFileToFolder(e, folder.id);
+                  }}
+                  className={`flex items-center ${viewMode === 'compact' ? 'py-2.5' : 'py-2'} px-4 border-b 
+                border-slate-100 hover:bg-slate-50 cursor-pointer transition-all duration-300 gap-4 group ${isDragOver ? 'scale-105 shadow-md' : ''} ${isSelected ? 'bg-indigo-50' : ''} ${clipboard?.action === 'cut' &amp;&amp; clipboard?.items?.has(folder.id) ? 'opacity-50 grayscale' : ''}`}>
+
+                  &lt;div className="flex-1 min-w-0 flex items-center gap-3">
+                    &lt;div onClick={(e) => toggleSelection(e, folder.id)} className="cursor-pointer shrink-0">
+                      &lt;div className={`w-5 h-5 rounded border flex items-center justify-center transition-colors ${isSelected ? 'bg-indigo-600 border-indigo-600 text-white opacity-100'
+                          : 'bg-white border-slate-300 hover:border-indigo-400 opacity-0 group-hover:opacity-100'}`}>
+                        {isSelected &amp;&amp; &lt;Check size={14} />}
+                      &lt;/div>
+                    &lt;/div>
+                    {viewMode === 'list' ?
+                      &lt;div className="w-10 h-10 rounded-lg bg-amber-50 border border-amber-100 overflow-hidden flex 
+                    items-center justify-center shrink-0">
+                        {isDragOver ? &lt;FolderOpen className="text-amber-500 fill-amber-200" size={20} />
+                          : &lt;Folder className="text-amber-500 fill-amber-200" size={20} />}
+                      &lt;/div>
+                      : (isDragOver ? &lt;FolderOpen className="text-amber-500 fill-amber-200" size={20} />
+                        : &lt;Folder className="text-amber-500 fill-amber-200" size={20} />)}
+                    &lt;span className="truncate font-bold text-slate-800">{folder.name}&lt;/span>
+                  &lt;/div>
+
+                  {activeTab === 'shared' &amp;&amp;
+                    &lt;div className="w-40 hidden lg:flex items-center gap-2 truncate text-slate-600 shrink-0">
+                      &lt;UserAvatar userData={folder.user} size="w-6 h-6 text-[10px]" />
+                      &lt;span className="truncate text-xs font-medium">{folder.user?.firstName} {folder.user?.lastName || ''}&lt;/span>
+                    &lt;/div>}
+
+                  &lt;div className="w-32 hidden sm:block text-slate-500 text-xs shrink-0 font-medium">{formatDateTime(folder.createdAt)}&lt;/div>
+                  &lt;div className="w-20 text-slate-400 text-xs shrink-0 font-medium">—&lt;/div>
+                  &lt;div className="w-8 shrink-0 flex justify-end opacity-0 group-hover:opacity-100 transition-opacity">
+                    &lt;ActionMenu item={folder} itemType="folder" user={user} activeTab={activeTab} onShare={onShareClick}
+                      onRename={onRenameClick} onDelete={onDeleteClick} selectedItems={selectedItems} />
+                  &lt;/div>
+                &lt;/div>
+              );
+            })}
+
+            {localFilteredFiles.map(file => {
+              const isSelected = selectedItems.has(file.id);
+
+              return (
+                &lt;div key={file.id} onClick={() => setSelectedFile(file)} draggable onDragStart={(e) => e.dataTransfer.setData('fileId', file.id)} className={`flex items-center ${viewMode === 'compact' ? 'py-2.5' : 'py-2'} px-4 border-b border-slate-100 hover:bg-slate-50 cursor-grab active:cursor-grabbing transition-colors gap-4 group ${isSelected ? 'bg-indigo-50' : ''} ${clipboard?.action === 'cut' &amp;&amp; clipboard?.items?.has(file.id) ? 'opacity-50 grayscale' : ''}`}>
+                  &lt;div className="flex-1 min-w-0 flex items-center gap-3">
+                    &lt;div onClick={(e) => toggleSelection(e, file.id)} className="cursor-pointer shrink-0">
+                      &lt;div className={`w-5 h-5 rounded border flex items-center justify-center transition-colors ${isSelected ? 'bg-indigo-600 border-indigo-600 text-white opacity-100' : 'bg-white border-slate-300 hover:border-indigo-400 opacity-0 group-hover:opacity-100'}`}>
+                        {isSelected &amp;&amp; &lt;Check size={14} />}
+                      &lt;/div>
+                    &lt;/div>
+
+                    {viewMode === 'list' ? (
+                      &lt;div className="w-10 h-10 rounded-lg bg-slate-100 border border-slate-200 overflow-hidden flex items-center justify-center shrink-0 relative">
+                        {renderSafePreview(file, "w-full h-full")}
+                      &lt;/div>
+                    ) : getFileIcon(file.mimeType, file.originalName)}
+
+                    &lt;span className="truncate font-medium text-slate-800">{file.originalName}&lt;/span>
+                  &lt;/div>
+                  {activeTab === 'shared' &amp;&amp; &lt;div className="w-40 hidden lg:flex items-center gap-2 truncate text-slate-600 shrink-0">&lt;UserAvatar userData={file.user} size="w-5 h-5 text-[8px]" />&lt;span className="truncate text-xs">{file.user?.firstName} {file.user?.lastName || ''}&lt;/span>&lt;/div>}
+                  &lt;div className="w-32 hidden sm:block text-slate-500 text-xs shrink-0">{formatDateTime(file.createdAt)}&lt;/div>
+                  &lt;div className="w-20 text-slate-500 text-xs shrink-0">{formatBytes(file.size)}&lt;/div>
+                  &lt;div className="w-8 shrink-0 flex justify-end opacity-0 group-hover:opacity-100 transition-opacity">
+                    &lt;ActionMenu item={file} itemType="file" user={user} activeTab={activeTab} onShare={onShareClick} onRename={onRenameClick} onDelete={onDeleteClick} onDownload={onDownloadClick} selectedItems={selectedItems} />
+                  &lt;/div>
+                &lt;/div>
+              );
+            })}
+          &lt;/div>
+        &lt;/div>
+      )}
+
+      {viewMode === 'grid' &amp;&amp; (
+        &lt;div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4">
+          {localFilteredFolders.map(folder => {
+            const isDragOver = dragOverFolderId === folder.id;
+            const isSelected = selectedItems.has(folder.id);
+            return (
+              &lt;div key={folder.id} onClick={() => handleFolderClick(folder)}
+                onDragOver={(e) => { e.preventDefault(); e.currentTarget.classList.add('scale-105', 'bg-indigo-50', 'border-indigo-400'); setDragOverFolderId(folder.id); }}
+                onDragLeave={(e) => { e.currentTarget.classList.remove('scale-105', 'bg-indigo-50', 'border-indigo-400'); setDragOverFolderId(null); }}
+                onDrop={(e) => { e.currentTarget.classList.remove('scale-105', 'bg-indigo-50', 'border-indigo-400'); setDragOverFolderId(null); handleDropFileToFolder(e, folder.id); }}
+                className={`bg-slate-50 border border-slate-200 hover:bg-slate-100 rounded-3xl p-6 cursor-pointer group flex flex-col items-center justify-center gap-4 transition-all duration-300 h-56 col-span-2 sm:col-span-1 shadow-sm relative ${isDragOver ? 'scale-105 shadow-md ring-2 ring-indigo-400' : ''} ${isSelected ? 'ring-2 ring-indigo-500 bg-indigo-50' : ''} ${clipboard?.action === 'cut' &amp;&amp; clipboard?.items?.has(folder.id) ? 'opacity-50 grayscale' : ''}`}>
+
+                &lt;div className="absolute top-3 left-3 z-20" onClick={(e) => toggleSelection(e, folder.id)}>
+                  &lt;div className={`w-5 h-5 rounded border flex items-center justify-center transition-colors cursor-pointer ${isSelected ? 'bg-indigo-600 border-indigo-600 text-white opacity-100' : 'bg-white/80 backdrop-blur-sm border-slate-300 opacity-0 group-hover:opacity-100 hover:border-indigo-400'}`}>
+                    {isSelected &amp;&amp; &lt;Check size={14} />}
+                  &lt;/div>
+                &lt;/div>
+
+                {activeTab === 'shared' &amp;&amp; folder.user &amp;&amp; (
+                  &lt;div className={`absolute top-2 ${isSelected ? 'left-10' : 'left-2 group-hover:left-10'} transition-all z-10 shadow-md rounded-full bg-white p-0.5`}>&lt;UserAvatar userData={folder.user} size="w-8 h-8 text-xs" />&lt;/div>
+                )}
+
+                &lt;div className={`flex flex-col items-center gap-3 px-2 overflow-hidden w-full ${isDragOver ? 'scale-110' : ''}`}>
+                  {isDragOver ? &lt;FolderOpen className="text-indigo-500 fill-indigo-100 shrink-0" size={64} /> : &lt;Folder className="text-amber-500 fill-amber-100 shrink-0" size={64} />}
+                  &lt;span className="text-sm font-bold text-slate-800 truncate w-full text-center">{folder.name}&lt;/span>
+                &lt;/div>
+
+                &lt;div className="absolute top-2 right-2 z-20 opacity-0 group-hover:opacity-100 transition-opacity">
+                  &lt;ActionMenu item={folder} itemType="folder" user={user} activeTab={activeTab} onShare={onShareClick} onRename={onRenameClick} onDelete={onDeleteClick} selectedItems={selectedItems} />
+                &lt;/div>
+              &lt;/div>
+            );
+          })}
+
+          {localFilteredFiles.map(file => {
+            const isSelected = selectedItems.has(file.id);
+            return (
+              &lt;div key={file.id} onClick={() => setSelectedFile(file)} draggable onDragStart={(e) => e.dataTransfer.setData('fileId', file.id)} className={`bg-slate-50 border border-slate-200 hover:bg-slate-100 rounded-xl p-3 cursor-pointer group flex flex-col h-56 transition-colors relative ${isSelected ? 'ring-2 ring-indigo-500 bg-indigo-50' : ''} ${clipboard?.action === 'cut' &amp;&amp; clipboard?.items?.has(file.id) ? 'opacity-50 grayscale' : ''}`}>
+
+                &lt;div className="absolute top-4 left-4 z-20" onClick={(e) => toggleSelection(e, file.id)}>
+                  &lt;div className={`w-5 h-5 rounded border flex items-center justify-center transition-colors cursor-pointer ${isSelected ? 'bg-indigo-600 border-indigo-600 text-white opacity-100' : 'bg-white/80 backdrop-blur-sm border-slate-300 opacity-0 group-hover:opacity-100 hover:border-indigo-400'}`}>
+                    {isSelected &amp;&amp; &lt;Check size={14} />}
+                  &lt;/div>
+                &lt;/div>
+
+                &lt;div className="absolute top-2 right-2 z-20 bg-white/80 rounded-lg backdrop-blur-sm opacity-0 group-hover:opacity-100 transition-opacity">
+                  &lt;ActionMenu item={file} itemType="file" user={user} activeTab={activeTab} onShare={onShareClick} onRename={onRenameClick} onDelete={onDeleteClick} onDownload={onDownloadClick} selectedItems={selectedItems} />
+                &lt;/div>
+
+                &lt;div className="flex-1 bg-white rounded-lg border border-slate-200 overflow-hidden flex items-center justify-center relative mb-2 pointer-events-none">
+                  {renderSafePreview(file, "w-full h-full")}
+                &lt;/div>
+
+                &lt;div className="flex items-center gap-2 mb-1.5 truncate">
+                  {getFileIcon(file.mimeType, file.originalName)}
+                  &lt;span className="text-xs font-bold text-slate-700 truncate">{file.originalName}&lt;/span>
+                &lt;/div>
+
+                &lt;div className="flex flex-col text-[10px] text-slate-500 font-medium">
+                  &lt;div className="flex justify-between items-center mb-0.5">&lt;span>{formatBytes(file.size)}&lt;/span>&lt;span className="uppercase bg-slate-200/50 px-1 rounded">{getFileExtension(file.originalName)}&lt;/span>&lt;/div>
+                  &lt;div>{formatDateTime(file.createdAt)}&lt;/div>
+                  {activeTab === 'shared' &amp;&amp; file.user &amp;&amp; (
+                    &lt;div className="flex items-center gap-1.5 mt-1.5">&lt;UserAvatar userData={file.user} size="w-4 h-4 text-[8px]" />&lt;span className="text-[10px] font-bold text-indigo-600 truncate">{file.user.firstName} {file.user.lastName || ''}&lt;/span>&lt;/div>
+                  )}
+                &lt;/div>
+              &lt;/div>
+            );
+          })}
+        &lt;/div>
+      )}
+
+      {viewMode === 'gallery' &amp;&amp; (
+        &lt;div className="flex flex-col space-y-6 pb-10">
+          {Object.entries(groupedGalleryFiles).map(([month, mFiles]) => (
+            &lt;div key={month}>
+              &lt;h4 className="text-sm font-bold text-slate-800 mb-2 pl-1 flex items-center gap-2">{month} &lt;span className="text-slate-400 font-medium text-[10px] uppercase bg-slate-100 px-2 py-0.5 rounded-full">{mFiles.length} файлів&lt;/span>&lt;/h4>
+              &lt;div className="flex flex-wrap gap-2">
+                {mFiles.map(file => {
+                  const isSelected = selectedItems.has(file.id);
+                  return (
+                    &lt;div key={file.id} onClick={() => setSelectedFile(file)} draggable onDragStart={(e) => e.dataTransfer.setData('fileId', file.id)} className={`w-24 h-24 sm:w-32 sm:h-32 relative group cursor-pointer hover:opacity-90 transition-all rounded-xl ${isSelected ? 'ring-4 ring-indigo-500 scale-95' : ''} ${clipboard?.action === 'cut' &amp;&amp; clipboard?.items?.has(file.id) ? 'opacity-50 grayscale' : ''}`}>
+
+                      &lt;div className="absolute top-2 left-2 z-30" onClick={(e) => toggleSelection(e, file.id)}>
+                        &lt;div className={`w-5 h-5 rounded border flex items-center justify-center transition-colors cursor-pointer ${isSelected ? 'bg-indigo-600 border-indigo-600 text-white opacity-100' : 'bg-white/80 backdrop-blur-sm border-slate-300 opacity-0 group-hover:opacity-100 hover:border-indigo-400'}`}>
+                          {isSelected &amp;&amp; &lt;Check size={14} />}
+                        &lt;/div>
+                      &lt;/div>
+
+                      &lt;div className="w-full h-full rounded-xl overflow-hidden shadow-sm border border-slate-200 bg-slate-100">
+                        {renderSafePreview(file, "w-full h-full")}
+
+                        &lt;div className="absolute inset-0 bg-gradient-to-t from-black/60 to-transparent opacity-0 group-hover:opacity-100 transition-opacity flex items-end p-2 pointer-events-none">&lt;span className="text-white text-[9px] font-medium truncate w-full leading-tight">{file.originalName}&lt;/span>&lt;/div>
+                      &lt;/div>
+                      {activeTab === 'shared' &amp;&amp; file.user &amp;&amp; (
+                        &lt;div className={`absolute top-1 ${isSelected ? 'left-8' : 'left-1 group-hover:left-8'} transition-all z-10 shadow-md rounded-full bg-white p-0.5`}>&lt;UserAvatar userData={file.user} size="w-6 h-6 text-[10px]" />&lt;/div>
+                      )}
+                      &lt;div className="absolute top-1 right-1 z-20 opacity-0 group-hover:opacity-100 bg-white/50 backdrop-blur-sm rounded-lg">
+                        &lt;ActionMenu item={file} itemType="file" user={user} activeTab={activeTab} onShare={onShareClick} onRename={onRenameClick} onDelete={onDeleteClick} onDownload={onDownloadClick} selectedItems={selectedItems} />
+                      &lt;/div>
+                    &lt;/div>
+                  );
+                })}
+              &lt;/div>
+            &lt;/div>
+          ))}
+        &lt;/div>
+      )}
+    &lt;/>
+  );
+}</code></pre>
+        </article>
+    </section>
+
+
+
+
+</div>
+
+<nav>
+    <h2><a href="index.html">Home</a></h2><h3>Global</h3><ul><li><a href="global.html#ActionMenu">ActionMenu</a></li><li><a href="global.html#AudioGridCover">AudioGridCover</a></li><li><a href="global.html#addContact">addContact</a></li><li><a href="global.html#authMiddleware">authMiddleware</a></li><li><a href="global.html#cacheMiddleware">cacheMiddleware</a></li><li><a href="global.html#checkCooldown">checkCooldown</a></li><li><a href="global.html#confirmEmailChange">confirmEmailChange</a></li><li><a href="global.html#createFolder">createFolder</a></li><li><a href="global.html#deleteAccount">deleteAccount</a></li><li><a href="global.html#deleteContact">deleteContact</a></li><li><a href="global.html#deleteFile">deleteFile</a></li><li><a href="global.html#deleteFolder">deleteFolder</a></li><li><a href="global.html#downloadBulkFiles">downloadBulkFiles</a></li><li><a href="global.html#downloadFile">downloadFile</a></li><li><a href="global.html#downloadPublicFile">downloadPublicFile</a></li><li><a href="global.html#formatBytes">formatBytes</a></li><li><a href="global.html#formatDateTime">formatDateTime</a></li><li><a href="global.html#formatETA">formatETA</a></li><li><a href="global.html#getAvatarLetter">getAvatarLetter</a></li><li><a href="global.html#getContacts">getContacts</a></li><li><a href="global.html#getFileAccessList">getFileAccessList</a></li><li><a href="global.html#getFileExtension">getFileExtension</a></li><li><a href="global.html#getFileIcon">getFileIcon</a></li><li><a href="global.html#getFolderAccessList">getFolderAccessList</a></li><li><a href="global.html#getFolders">getFolders</a></li><li><a href="global.html#getMyFiles">getMyFiles</a></li><li><a href="global.html#getProfile">getProfile</a></li><li><a href="global.html#getPublicFileInfo">getPublicFileInfo</a></li><li><a href="global.html#getSharedFiles">getSharedFiles</a></li><li><a href="global.html#getSharedFolders">getSharedFolders</a></li><li><a href="global.html#googleAuth">googleAuth</a></li><li><a href="global.html#login">login</a></li><li><a href="global.html#moveFile">moveFile</a></li><li><a href="global.html#register">register</a></li><li><a href="global.html#renameFile">renameFile</a></li><li><a href="global.html#renameFolder">renameFolder</a></li><li><a href="global.html#requestEmailChange">requestEmailChange</a></li><li><a href="global.html#requestPasswordReset">requestPasswordReset</a></li><li><a href="global.html#resendVerification">resendVerification</a></li><li><a href="global.html#resetPassword">resetPassword</a></li><li><a href="global.html#respondToRequest">respondToRequest</a></li><li><a href="global.html#revokeAccess">revokeAccess</a></li><li><a href="global.html#revokeFolderAccess">revokeFolderAccess</a></li><li><a href="global.html#savePublicFile">savePublicFile</a></li><li><a href="global.html#searchUser">searchUser</a></li><li><a href="global.html#sendEmail">sendEmail</a></li><li><a href="global.html#shareFolderWithContact">shareFolderWithContact</a></li><li><a href="global.html#shareFolderWithEmail">shareFolderWithEmail</a></li><li><a href="global.html#shareWithContact">shareWithContact</a></li><li><a href="global.html#shareWithEmail">shareWithEmail</a></li><li><a href="global.html#togglePublicLink">togglePublicLink</a></li><li><a href="global.html#updateProfile">updateProfile</a></li><li><a href="global.html#uploadFile">uploadFile</a></li><li><a href="global.html#verifyEmailCode">verifyEmailCode</a></li></ul>
+</nav>
+
+<br class="clear">
+
+<footer>
+    Documentation generated by <a href="https://github.com/jsdoc/jsdoc">JSDoc 4.0.5</a> on Fri Dec 11 2026 10:28:52 GMT+0200 (Eastern European Standard Time)
+</footer>
+
+<script> prettyPrint(); </script>
+<script src="scripts/linenumber.js"> </script>
+</body>
+</html>

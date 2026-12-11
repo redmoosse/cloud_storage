@@ -1,0 +1,457 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>JSDoc: Source: front-proj/frontend/src/components/ProfileModal.jsx</title>
+
+    <script src="scripts/prettify/prettify.js"> </script>
+    <script src="scripts/prettify/lang-css.js"> </script>
+    <!--[if lt IE 9]>
+      <script src="//html5shiv.googlecode.com/svn/trunk/html5.js"></script>
+    <![endif]-->
+    <link type="text/css" rel="stylesheet" href="styles/prettify-tomorrow.css">
+    <link type="text/css" rel="stylesheet" href="styles/jsdoc-default.css">
+</head>
+
+<body>
+
+<div id="main">
+
+    <h1 class="page-title">Source: front-proj/frontend/src/components/ProfileModal.jsx</h1>
+
+    
+
+
+
+    
+    <section>
+        <article>
+            <pre class="prettyprint source linenums"><code>import React, { useState, useEffect, useRef } from 'react';
+import axios from 'axios';
+import AvatarEditor from 'react-avatar-editor';
+import { X, User as UserIcon, Mail, ShieldCheck, KeyRound } from 'lucide-react';
+import UserAvatar from './UserAvatar';
+
+/**
+ * @file ProfileModal.jsx
+ * @brief Modal window for editing user profile, changing email, and deleting the account.
+ */
+
+/**
+ * @brief Renders the user profile settings modal.
+ * @param {Object} props - Component props.
+ * @returns {JSX.Element|null}
+ */
+export default function ProfileModal({ isOpen, onClose, user, setUser, showToast }) {
+  const [editFirstName, setEditFirstName] = useState('');
+  const [editLastName, setEditLastName] = useState('');
+  const [editEmail, setEditEmail] = useState(''); 
+  const [editDob, setEditDob] = useState('');
+  const [deletePassword, setDeletePassword] = useState('');
+  const [showDeleteZone, setShowDeleteZone] = useState(false);
+
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [editPassword, setEditPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
+  
+  const [editAvatar, setEditAvatar] = useState('');
+  const [updateMessage, setUpdateMessage] = useState({ type: '', text: '' });
+  const [passwordMessage, setPasswordMessage] = useState({ type: '', text: '' });
+  
+  const [emailChangeStep, setEmailChangeStep] = useState('idle');
+  const [emailCode, setEmailCode] = useState('');
+  const [cooldown, setCooldown] = useState(0); 
+
+  const [cropperFile, setCropperFile] = useState(null);
+  const [editorScale, setEditorScale] = useState(1.2);
+  const editorRef = useRef(null);
+
+  useEffect(() => {
+    if (cooldown > 0) {
+      const timer = setTimeout(() => setCooldown(cooldown - 1), 1000);
+      return () => clearTimeout(timer);
+    }
+  }, [cooldown]);
+
+  useEffect(() => {
+    if (isOpen &amp;&amp; user) {
+      setEditFirstName(user.firstName || ''); 
+      setEditLastName(user.lastName || '');
+      setEditEmail(user.email || ''); 
+      if (user.dob) {
+        try {
+          const d = new Date(user.dob);
+          if (!isNaN(d.getTime())) {
+            const localDate = new Date(d.getTime() - d.getTimezoneOffset() * 60000);
+            setEditDob(localDate.toISOString().split('T')[0]);
+          } else {
+            const parts = String(user.dob).match(/\d+/g);
+            if (parts &amp;&amp; parts.length >= 3) {
+              if (parts[2].length === 4) setEditDob(`${parts[2]}-${parts[1].padStart(2, '0')}-${parts[0].padStart(2, '0')}`);
+              else if (parts[0].length === 4) setEditDob(`${parts[0]}-${parts[1].padStart(2, '0')}-${parts[2].padStart(2, '0')}`);
+              else setEditDob(String(user.dob).split('T')[0]);
+            } else {
+              setEditDob(String(user.dob).split('T')[0]);
+            }
+          }
+        } catch (e) {
+          setEditDob(String(user.dob).split('T')[0]);
+        }
+      } else {
+        setEditDob('');
+      }
+      setEditAvatar(user.avatarUrl || '');
+      
+      setCurrentPassword(''); setEditPassword(''); setConfirmNewPassword('');
+      setUpdateMessage({ type: '', text: '' });
+      setPasswordMessage({ type: '', text: '' });
+      setEmailChangeStep('idle'); setEmailCode(''); setCooldown(0);
+    }
+  }, [isOpen]);
+
+  const handleAvatarChange = (e) => {
+    const file = e.target.files[0];
+    if (file) {
+      if (file.size > 10 * 1024 * 1024) return showToast('Файл завеликий', 'error');
+      setCropperFile(file); setEditorScale(1.2); 
+    }
+  };
+
+  const handleDeleteAccount = async (e) => {
+      e.preventDefault();
+      
+      if (deletePassword !== 'ВИДАЛИТИ') {
+          return showToast('Введіть слово ВИДАЛИТИ для підтвердження', 'error');
+      }
+
+      try {
+          const token = localStorage.getItem('token');
+          await axios.delete('/api/users/profile', {
+              headers: { Authorization: `Bearer ${token}` },
+              data: { confirmationWord: deletePassword }
+          });
+          
+          showToast('Акаунт успішно видалено', 'success');
+          
+          onClose();
+
+          setTimeout(() => {
+              localStorage.removeItem('token');
+              window.location.href = '/auth';
+          }, 500);
+
+      } catch (error) {
+          showToast(error.response?.data?.message || 'Помилка видалення', 'error');
+      }
+  };
+
+  const handleSaveCrop = () => {
+    if (editorRef.current) {
+      const canvasScaled = editorRef.current.getImageScaledToCanvas();
+      setEditAvatar(canvasScaled.toDataURL()); setCropperFile(null);
+    }
+  };
+
+  const validateName = (name) => /^[a-zA-Zа-яА-ЯіІїЇєЄґҐ\s'-]+$/.test(name);
+  const validateEmail = (mail) => /^[a-zA-Z0-9._-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,10}$/.test(mail);
+
+  const handlePasswordChange = async () => {
+    setPasswordMessage({ type: '', text: '' });
+    
+    if (!currentPassword || !editPassword || !confirmNewPassword) {
+      return setPasswordMessage({ type: 'error', text: 'Заповніть всі поля для пароля!' });
+    }
+    if (editPassword !== confirmNewPassword) {
+      return setPasswordMessage({ type: 'error', text: 'Нові паролі не співпадають!' });
+    }
+    if (editPassword.length &lt; 6) {
+      return setPasswordMessage({ type: 'error', text: 'Пароль має містити мінімум 6 символів!' });
+    }
+
+    try {
+      const token = localStorage.getItem('token');
+      await axios.put('/api/users/profile', {
+        currentPassword, password: editPassword
+      }, { headers: { Authorization: `Bearer ${token}` } });
+      
+      showToast('Пароль успішно змінено!', 'success');
+      setPasswordMessage({ type: 'success', text: 'Пароль успішно змінено!' });
+      setCurrentPassword(''); setEditPassword(''); setConfirmNewPassword('');
+      
+      setTimeout(() => setPasswordMessage({ type: '', text: '' }), 3000);
+    } catch (err) { 
+      setPasswordMessage({ type: 'error', text: err.response?.data?.message || 'Помилка зміни пароля. Перевірте поточний пароль.' }); 
+    }
+  };
+
+  const handleUpdateProfile = async (e) => {
+    e.preventDefault();
+    setUpdateMessage({ type: '', text: '' });
+    
+    if (!validateName(editFirstName)) return setUpdateMessage({ type: 'error', text: "Ім'я може містити лише літери!" });
+    if (editLastName &amp;&amp; !validateName(editLastName)) return setUpdateMessage({ type: 'error', text: "Прізвище може містити лише літери!" });
+    
+    if (editDob) {
+      const year = editDob.split('-')[0];
+      if (year.length > 4 || parseInt(year) > new Date().getFullYear()) {
+        return setUpdateMessage({ type: 'error', text: 'Введіть реальний рік народження!' });
+      }
+    }
+
+    try {
+      const token = localStorage.getItem('token');
+      const response = await axios.put('/api/users/profile', {
+        firstName: editFirstName, lastName: editLastName, dob: editDob, avatarUrl: editAvatar
+      }, { headers: { Authorization: `Bearer ${token}` } });
+      
+      setUser(response.data); 
+      showToast('Профіль успішно оновлено!', 'success');
+      onClose(); 
+    } catch (err) { setUpdateMessage({ type: 'error', text: err.response?.data?.message || 'Помилка оновлення.' }); }
+  };
+
+  if (!isOpen) return null;
+
+  return (
+    &lt;div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center z-[80] p-2 sm:p-4" onMouseDown={onClose}>
+      &lt;div className="bg-white rounded-3xl shadow-2xl w-full max-w-xl overflow-hidden transform transition-all flex flex-col 
+      max-h-[95vh] sm:max-h-[90vh] animate-in slide-in-from-bottom-4" onMouseDown={(e) => e.stopPropagation()}>
+        
+        &lt;div className="flex justify-between items-center p-4 sm:p-6 md:p-8 border-b border-slate-100 bg-white shrink-0">
+          &lt;h3 className="font-black text-lg sm:text-2xl text-slate-800 flex items-center gap-2 sm:gap-3">&lt;
+            UserIcon className="text-indigo-600 bg-indigo-50 p-1.5 rounded-lg" size={28} /> Налаштування&lt;/h3>
+          &lt;button onClick={onClose} className="bg-slate-100 p-2 rounded-full border-none text-slate-500 hover:bg-slate-200 
+          transition-colors cursor-pointer">&lt;X size={20} />&lt;/button>
+        &lt;/div>
+
+        &lt;div className="overflow-y-auto flex flex-col flex-1">
+          &lt;div className="p-4 sm:p-6 md:p-8 space-y-5 sm:space-y-6">
+            
+            &lt;form id="profile-form" onSubmit={handleUpdateProfile}>
+              {updateMessage.text &amp;&amp; &lt;div className={`p-3 rounded-2xl text-xs sm:text-sm text-center font-bold mb-4 ${
+                updateMessage.type === 'success' ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'}`}>{
+                  updateMessage.text}&lt;/div>}
+              
+              &lt;div className="flex flex-col sm:flex-row items-center gap-3 sm:gap-6 bg-slate-50 p-4 sm:p-6 rounded-3xl 
+              border border-slate-200 mb-5 sm:mb-6">
+                &lt;UserAvatar userData={{ avatarUrl: editAvatar, firstName: user?.firstName, email: user?.email }} 
+                size="w-20 h-20 sm:w-24 sm:h-24 border-4 border-white ring-4 ring-indigo-50 text-2xl sm:text-3xl" />
+                &lt;div className="text-center sm:text-left w-full sm:w-auto mt-2 sm:mt-0">
+                  &lt;label className="cursor-pointer flex items-center justify-center bg-white border-2 border-slate-200 
+                  hover:border-indigo-400 hover:text-indigo-700 text-xs sm:text-sm font-black text-slate-700 py-2.5 sm:py-3 px-4 
+                  sm:px-6 rounded-xl transition-all shadow-sm w-full sm:w-auto">
+                    Оновити фото &lt;input type="file" className="hidden" accept="image/*" onChange={handleAvatarChange} />
+                  &lt;/label>
+                &lt;/div>
+              &lt;/div>
+
+              &lt;div className="flex flex-col sm:flex-row gap-3 sm:gap-5 mb-5 sm:mb-6">
+                &lt;div className="flex-1">
+                  &lt;label className="block text-xs sm:text-sm font-black text-slate-700 mb-1 sm:mb-2 ml-1">Ім'я&lt;/label>
+                  &lt;input type="text" value={editFirstName} onChange={(e) => setEditFirstName(
+                    e.target.value.replace(/[^a-zA-Zа-яА-ЯіІїЇєЄґҐ\s'-]/g, ''))} className="w-full px-4 py-3 border-2 
+                    border-slate-200 rounded-2xl outline-none bg-slate-50 focus:bg-white focus:border-indigo-400 
+                    font-medium transition-colors text-sm" />
+                &lt;/div>
+                &lt;div className="flex-1">
+                  &lt;label className="block text-xs sm:text-sm font-black text-slate-700 mb-1 sm:mb-2 ml-1">Прізвище&lt;/label>
+                  &lt;input type="text" value={editLastName} onChange={(e) => setEditLastName(
+                    e.target.value.replace(/[^a-zA-Zа-яА-ЯіІїЇєЄґҐ\s'-]/g, ''))} className="w-full px-4 py-3 border-2 border-slate-200 
+                    rounded-2xl outline-none bg-slate-50 focus:bg-white focus:border-indigo-400 font-medium transition-colors text-sm" />
+                &lt;/div>
+              &lt;/div>
+
+              &lt;div className="space-y-2 sm:space-y-3 mb-5 sm:mb-6">
+                &lt;label className="block text-xs sm:text-sm font-black text-slate-700 ml-1">Електронна пошта&lt;/label>
+                &lt;div className="flex flex-col sm:flex-row gap-2 relative">
+                  &lt;div className="relative flex-1">
+                    &lt;Mail className="absolute left-3 sm:left-4 top-1/2 transform -translate-y-1/2 text-slate-400" size={18} />
+                    &lt;input type="email" value={editEmail} onChange={(e) => { setEditEmail(e.target.value); setEmailChangeStep('idle'); }} 
+                    required className="w-full pl-10 sm:pl-12 pr-4 py-3 border-2 border-slate-200 rounded-2xl outline-none 
+                    bg-slate-50 focus:bg-white focus:border-indigo-400 font-medium transition-colors text-sm" />
+                  &lt;/div>
+                  
+                  {user?.email !== editEmail &amp;&amp; emailChangeStep === 'idle' &amp;&amp; (
+                    &lt;button type="button" disabled={cooldown > 0} onClick={async () => {
+                      if (!validateEmail(editEmail)) return showToast('Введіть коректний email', 'error');
+                      try {
+                        const token = localStorage.getItem('token');
+                        await axios.post('/api/users/request-email-change', { newEmail: editEmail }, { headers: { 
+                          Authorization: `Bearer ${token}` } });
+                        setEmailChangeStep('sent'); setCooldown(60); showToast('Код надіслано!', 'success');
+                      } catch (e) { showToast(e.response?.data?.message || 'Помилка', 'error'); }
+                    }} className="bg-indigo-100 text-indigo-700 hover:bg-indigo-200 px-4 py-3 rounded-2xl font-black 
+                    transition-colors border-none cursor-pointer disabled:bg-slate-100 disabled:text-slate-400 text-sm">
+                      {cooldown > 0 ? `${cooldown}с` : 'Підтвердити'}
+                    &lt;/button>
+                  )}
+                &lt;/div>
+
+                {user?.email === editEmail &amp;&amp; user?.isEmailVerified &amp;&amp; (
+                  &lt;div className="p-3 rounded-2xl border-2 bg-emerald-50 border-emerald-100 flex items-center gap-2">
+                    &lt;ShieldCheck className="text-emerald-500" size={18} />
+                    &lt;p className="text-xs sm:text-sm font-black text-emerald-700">Email підтверджено&lt;/p>
+                  &lt;/div>
+                )}
+
+                {emailChangeStep === 'sent' &amp;&amp; (
+                  &lt;div className="flex flex-col sm:flex-row gap-2 p-2 sm:p-3 bg-indigo-50 border border-indigo-100 
+                  rounded-2xl animate-in fade-in slide-in-from-top-2">
+                    &lt;input type="text" maxLength="6" placeholder="Введіть 6 цифр" value={emailCode} onChange={(e) => setEmailCode(
+                      e.target.value)} className="flex-1 px-4 py-2 sm:py-3 border-2 border-indigo-200 rounded-xl outline-none 
+                      font-black tracking-widest text-center" />
+                    &lt;button type="button" onClick={async () => {
+                      try {
+                        const token = localStorage.getItem('token');
+                        const res = await axios.post('/api/users/confirm-email-change', { newEmail: editEmail, code: emailCode }, { headers: { Authorization: `Bearer ${token}` } });
+                        setUser(res.data.user); setEmailChangeStep('idle'); setEmailCode(''); setCooldown(0); showToast('Пошту успішно змінено!', 'success');
+                      } catch (e) { showToast('Невірний код', 'error'); }
+                    }} className="bg-indigo-600 hover:bg-indigo-700 text-white px-6 py-2 sm:py-3 rounded-xl font-black 
+                    border-none cursor-pointer text-sm">ОК&lt;/button>
+                  &lt;/div>
+                )}
+              &lt;/div>
+
+              &lt;div>
+                &lt;label className="block text-xs sm:text-sm font-black text-slate-700 mb-1 sm:mb-2 ml-1">Дата народження&lt;/label>
+                &lt;input type="date" max="9999-12-31" value={editDob} onChange={(e) => setEditDob(e.target.value)} className="w-full px-4 
+                py-3 border-2 border-slate-200 rounded-2xl outline-none bg-slate-50 focus:bg-white focus:border-indigo-400 font-medium 
+                transition-colors text-sm" />
+              &lt;/div>
+            &lt;/form>
+
+            &lt;div className="border-t-2 border-slate-100 pt-5 sm:pt-6 mt-6">
+              &lt;h4 className="text-sm sm:text-base font-black text-slate-800 mb-3 sm:mb-4 flex items-center gap-2">&lt;KeyRound size={18} className="
+              text-slate-400"/> Зміна пароля&lt;/h4>
+              
+              {passwordMessage.text &amp;&amp; &lt;div className={`p-3 rounded-2xl text-xs sm:text-sm text-center font-bold mb-4 
+                animate-in fade-in ${passwordMessage.type === 'success' ? 'bg-emerald-50 text-emerald-700' 
+                  :'bg-rose-50 text-rose-700'}`}>{passwordMessage.text}&lt;/div>}
+
+              &lt;div className="space-y-3">
+                &lt;input type="password" placeholder="Поточний пароль..." value={currentPassword} onChange={(e) => 
+                  setCurrentPassword(e.target.value)} className="w-full px-4 py-3 border-2 border-slate-200 
+                  rounded-2xl outline-none bg-slate-50 focus:bg-white focus:border-indigo-400 font-medium transition-colors text-sm" />
+                &lt;input type="password" placeholder="Новий пароль..." value={editPassword} onChange={(e) => 
+                  setEditPassword(e.target.value)} className="w-full px-4 py-3 border-2 border-slate-200 
+                  rounded-2xl outline-none bg-slate-50 focus:bg-white focus:border-indigo-400 font-medium transition-colors text-sm" />
+                &lt;input type="password" placeholder="Повторіть новий пароль..." value={confirmNewPassword} 
+                onChange={(e) => setConfirmNewPassword(e.target.value)} className="w-full px-4 py-3 border-2 border-slate-200 
+                rounded-2xl outline-none bg-slate-50 focus:bg-white focus:border-indigo-400 font-medium transition-colors text-sm" />
+                
+                &lt;button type="button" onClick={handlePasswordChange} disabled={!currentPassword || !
+                  editPassword || !confirmNewPassword} className="w-full py-3 bg-slate-800 hover:bg-slate-900 
+                  disabled:bg-slate-200 disabled:text-slate-400 disabled:cursor-not-allowed text-white rounded-xl 
+                  font-black transition-colors border-none text-sm mt-2">
+                  Оновити пароль
+                &lt;/button>
+              &lt;/div>
+            &lt;/div>
+            &lt;div className="mt-8 pt-6 border-t border-slate-100">
+              &lt;button 
+                  type="button" 
+                  onClick={() => setShowDeleteZone(!showDeleteZone)}
+                  className="w-full flex items-center justify-between text-left text-sm font-black 
+                  text-rose-500 hover:text-rose-600 bg-transparent border-none cursor-pointer transition-colors px-1"
+              >
+                  &lt;span>Видалити акаунт&lt;/span>
+                  &lt;span className={`transform transition-transform duration-200 ${showDeleteZone ? 'rotate-180' : ''}`}>▼&lt;/span>
+              &lt;/button>
+
+              {showDeleteZone &amp;&amp; (
+                  &lt;div className="mt-4 p-4 bg-rose-50 border border-rose-100 rounded-2xl animate-in slide-in-from-top-2 fade-in duration-200">
+                      &lt;p className="text-xs text-rose-600 font-bold mb-3">
+                          Увага: Цю дію неможливо скасувати. Усі ваші файли будуть назавжди знищені.
+                      &lt;/p>
+                      &lt;div className="flex flex-col sm:flex-row gap-2">
+                          &lt;input 
+                              type="text" 
+                              placeholder="Введіть ВИДАЛИТИ" 
+                              value={deletePassword}
+                              onChange={(e) => setDeletePassword(e.target.value)}
+                              className="flex-1 px-4 py-2.5 border-2 border-rose-200 rounded-xl outline-none 
+                              focus:bg-white focus:border-rose-400 font-bold text-xs text-rose-700 placeholder-rose-300 transition-colors"
+                          />
+                          &lt;button 
+                              type="button" 
+                              onClick={handleDeleteAccount}
+                              className="px-5 py-2.5 bg-rose-600 hover:bg-rose-700 text-white text-xs 
+                              font-black rounded-xl border-none cursor-pointer transition-colors shadow-sm whitespace-nowrap"
+                          >
+                              Підтвердити
+                          &lt;/button>
+                      &lt;/div>
+                  &lt;/div>
+              )}
+            &lt;/div>
+          &lt;/div>
+          
+        &lt;/div>
+        
+
+        &lt;div className="p-4 sm:p-6 border-t border-slate-100 flex flex-col-reverse sm:flex-row justify-end gap-2 
+        sm:gap-3 bg-slate-50 shrink-0 rounded-b-3xl">
+          &lt;button type="button" onClick={onClose} className="w-full sm:w-auto bg-white hover:bg-slate-100 border-2 
+          border-slate-200 text-slate-700 px-6 py-3 rounded-xl font-black transition-colors cursor-pointer text-sm">Скасувати&lt;/button>
+          &lt;button type="submit" form="profile-form" className="w-full sm:w-auto bg-indigo-600 hover:bg-indigo-700 
+          text-white px-8 py-3 rounded-xl font-black shadow-lg cursor-pointer transition-colors border-none text-sm">Зберегти профіль&lt;/button>
+        &lt;/div>
+      &lt;/div>
+      
+      {cropperFile &amp;&amp; (
+        &lt;div 
+            className="fixed inset-0 bg-slate-900/80 backdrop-blur-sm flex items-center justify-center z-[90] p-4"
+            onMouseDown={(e) => e.stopPropagation()}
+        >
+          &lt;div 
+              className="bg-white rounded-3xl shadow-2xl w-full max-w-md overflow-hidden flex flex-col animate-in zoom-in-95" 
+              onMouseDown={(e) => e.stopPropagation()}
+          >
+            &lt;div className="p-4 sm:p-6 border-b border-slate-100 flex justify-between items-center">&lt;h3 
+            className="font-black text-lg">Обрізати фото&lt;/h3>&lt;button onClick={() => setCropperFile(null)} 
+            className="bg-slate-100 p-2 rounded-full cursor-pointer border-none">&lt;X size={20} />&lt;/button>&lt;/div>
+            &lt;div className="p-4 sm:p-8 flex flex-col items-center bg-slate-50">
+              &lt;div className="ring-4 sm:ring-8 ring-white rounded-3xl shadow-xl overflow-hidden bg-white">&lt;AvatarEditor 
+              ref={editorRef} image={cropperFile} width={200} height={200} border={20} borderRadius={100} 
+              color={[255, 255, 255, 0.7]} scale={editorScale} rotate={0} />&lt;/div>
+              &lt;div className="w-full mt-6 px-4 flex items-center gap-4 bg-white p-3 rounded-2xl border">
+                  &lt;span className="font-black text-slate-400">-&lt;/span>
+                  &lt;input type="range" value={editorScale} min="1" max="3" step="0.01" onChange={(e) => setEditorScale(
+                    parseFloat(e.target.value))} className="w-full accent-indigo-600" />
+                  &lt;span className="font-black text-slate-400">+&lt;/span>
+              &lt;/div>
+            &lt;/div>
+            &lt;div className="p-4 sm:p-6 border-t border-slate-100 flex gap-3">&lt;button onClick={() => setCropperFile(null)} 
+            className="flex-1 bg-white border-2 border-slate-200 py-3 rounded-xl font-black cursor-pointer text-sm">Скасувати&lt;/button>
+            &lt;button onClick={handleSaveCrop} className="flex-1 bg-indigo-600 text-white py-3 rounded-xl font-black 
+            border-none cursor-pointer text-sm">Готово&lt;/button>&lt;/div>
+          &lt;/div>
+        &lt;/div>
+      )}
+      
+    &lt;/div>
+
+  );
+}</code></pre>
+        </article>
+    </section>
+
+
+
+
+</div>
+
+<nav>
+    <h2><a href="index.html">Home</a></h2><h3>Global</h3><ul><li><a href="global.html#ActionMenu">ActionMenu</a></li><li><a href="global.html#AudioGridCover">AudioGridCover</a></li><li><a href="global.html#addContact">addContact</a></li><li><a href="global.html#authMiddleware">authMiddleware</a></li><li><a href="global.html#cacheMiddleware">cacheMiddleware</a></li><li><a href="global.html#checkCooldown">checkCooldown</a></li><li><a href="global.html#confirmEmailChange">confirmEmailChange</a></li><li><a href="global.html#createFolder">createFolder</a></li><li><a href="global.html#deleteAccount">deleteAccount</a></li><li><a href="global.html#deleteContact">deleteContact</a></li><li><a href="global.html#deleteFile">deleteFile</a></li><li><a href="global.html#deleteFolder">deleteFolder</a></li><li><a href="global.html#downloadBulkFiles">downloadBulkFiles</a></li><li><a href="global.html#downloadFile">downloadFile</a></li><li><a href="global.html#downloadPublicFile">downloadPublicFile</a></li><li><a href="global.html#formatBytes">formatBytes</a></li><li><a href="global.html#formatDateTime">formatDateTime</a></li><li><a href="global.html#formatETA">formatETA</a></li><li><a href="global.html#getAvatarLetter">getAvatarLetter</a></li><li><a href="global.html#getContacts">getContacts</a></li><li><a href="global.html#getFileAccessList">getFileAccessList</a></li><li><a href="global.html#getFileExtension">getFileExtension</a></li><li><a href="global.html#getFileIcon">getFileIcon</a></li><li><a href="global.html#getFolderAccessList">getFolderAccessList</a></li><li><a href="global.html#getFolders">getFolders</a></li><li><a href="global.html#getMyFiles">getMyFiles</a></li><li><a href="global.html#getProfile">getProfile</a></li><li><a href="global.html#getPublicFileInfo">getPublicFileInfo</a></li><li><a href="global.html#getSharedFiles">getSharedFiles</a></li><li><a href="global.html#getSharedFolders">getSharedFolders</a></li><li><a href="global.html#googleAuth">googleAuth</a></li><li><a href="global.html#login">login</a></li><li><a href="global.html#moveFile">moveFile</a></li><li><a href="global.html#register">register</a></li><li><a href="global.html#renameFile">renameFile</a></li><li><a href="global.html#renameFolder">renameFolder</a></li><li><a href="global.html#requestEmailChange">requestEmailChange</a></li><li><a href="global.html#requestPasswordReset">requestPasswordReset</a></li><li><a href="global.html#resendVerification">resendVerification</a></li><li><a href="global.html#resetPassword">resetPassword</a></li><li><a href="global.html#respondToRequest">respondToRequest</a></li><li><a href="global.html#revokeAccess">revokeAccess</a></li><li><a href="global.html#revokeFolderAccess">revokeFolderAccess</a></li><li><a href="global.html#savePublicFile">savePublicFile</a></li><li><a href="global.html#searchUser">searchUser</a></li><li><a href="global.html#sendEmail">sendEmail</a></li><li><a href="global.html#shareFolderWithContact">shareFolderWithContact</a></li><li><a href="global.html#shareFolderWithEmail">shareFolderWithEmail</a></li><li><a href="global.html#shareWithContact">shareWithContact</a></li><li><a href="global.html#shareWithEmail">shareWithEmail</a></li><li><a href="global.html#togglePublicLink">togglePublicLink</a></li><li><a href="global.html#updateProfile">updateProfile</a></li><li><a href="global.html#uploadFile">uploadFile</a></li><li><a href="global.html#verifyEmailCode">verifyEmailCode</a></li></ul>
+</nav>
+
+<br class="clear">
+
+<footer>
+    Documentation generated by <a href="https://github.com/jsdoc/jsdoc">JSDoc 4.0.5</a> on Fri Dec 11 2026 10:28:52 GMT+0200 (Eastern European Standard Time)
+</footer>
+
+<script> prettyPrint(); </script>
+<script src="scripts/linenumber.js"> </script>
+</body>
+</html>

@@ -1,0 +1,19 @@
+{
+  "source": {
+    "include": [
+      "project/src",
+      "front-proj/frontend/src"
+    ],
+    "includePattern": ".+\\.jsx?$",
+    "excludePattern": "(node_modules|docs)"
+  },
+  "opts": {
+    "destination": "./docs/jsdoc",
+    "recurse": true,
+    "readme": "./README.md"
+  },
+  "plugins": [
+    "plugins/markdown"
+  ]
+}
+

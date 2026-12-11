@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>JSDoc: Source: project/src/controllers/contactController.js</title>
+
+    <script src="scripts/prettify/prettify.js"> </script>
+    <script src="scripts/prettify/lang-css.js"> </script>
+    <!--[if lt IE 9]>
+      <script src="//html5shiv.googlecode.com/svn/trunk/html5.js"></script>
+    <![endif]-->
+    <link type="text/css" rel="stylesheet" href="styles/prettify-tomorrow.css">
+    <link type="text/css" rel="stylesheet" href="styles/jsdoc-default.css">
+</head>
+
+<body>
+
+<div id="main">
+
+    <h1 class="page-title">Source: project/src/controllers/contactController.js</h1>
+
+    
+
+
+
+    
+    <section>
+        <article>
+            <pre class="prettyprint source linenums"><code>/**
+ * @file contactController.js
+ * @brief Controller for searching users and managing contacts and friend requests.
+ */
+
+const prisma = require('../prisma');
+
+/**
+ * @brief Searches for users by email or name (excluding the current user).
+ * @param {Object} req - HTTP request (query: query).
+ * @param {Object} res - HTTP response.
+ * @returns {Promise&lt;void>}
+ */
+const searchUser = async (req, res) => {
+    try {
+        const { email } = req.query;
+        if (!email) return res.status(400).json({ message: 'Введіть Email для пошуку' });
+
+        if (email === req.user.email) {
+            return res.status(400).json({ message: 'Ви не можете додати самі себе' });
+        }
+
+        const user = await prisma.user.findUnique({
+            where: { email },
+            select: { id: true, email: true, firstName: true, lastName: true, avatarUrl: true }
+        });
+
+        if (!user) return res.status(404).json({ message: 'Користувача з таким Email не знайдено' });
+
+        res.status(200).json(user);
+    } catch (error) {
+        console.error('Помилка пошуку:', error);
+        res.status(500).json({ message: 'Помилка сервера' });
+    }
+};
+
+/**
+ * @brief Sends a request to add a user to contacts.
+ * @param {Object} req - HTTP request (body: contactId).
+ * @param {Object} res - HTTP response.
+ * @returns {Promise&lt;void>}
+ */
+const addContact = async (req, res) => {
+    try {
+        const { contactId } = req.body;
+        const userId = req.user.id;
+
+        const existingContact = await prisma.contact.findFirst({
+            where: {
+                OR: [
+                    { userId: userId, contactId: contactId },
+                    { userId: contactId, contactId: userId }
+                ]
+            }
+        });
+
+        if (existingContact) {
+            return res.status(400).json({ message: 'Запит вже відправлено або ви намагаєтесь додати наявний контакт' });
+        }
+
+        const newContact = await prisma.contact.create({
+            data: {
+                userId: userId,
+                contactId: contactId,
+                status: 'PENDING'
+            }
+        });
+
+        res.status(201).json({ message: 'Запит успішно відправлено!', contact: newContact });
+    } catch (error) {
+        console.error('Помилка додавання:', error);
+        res.status(500).json({ message: 'Помилка сервера' });
+    }
+};
+
+/**
+ * @brief Returns the list of confirmed contacts and incoming contact requests.
+ * @param {Object} req - HTTP request.
+ * @param {Object} res - HTTP response.
+ * @returns {Promise&lt;void>}
+ */
+const getContacts = async (req, res) => {
+    try {
+        const userId = req.user.id;
+
+        const acceptedContacts = await prisma.contact.findMany({
+            where: {
+                OR: [{ userId: userId }, { contactId: userId }],
+                status: 'ACCEPTED'
+            },
+            include: {
+                user: { select: { id: true, email: true, firstName: true, lastName: true, avatarUrl: true } },
+                contact: { select: { id: true, email: true, firstName: true, lastName: true, avatarUrl: true } }
+            }
+        });
+
+        const pendingRequests = await prisma.contact.findMany({
+            where: { contactId: userId, status: 'PENDING' },
+            include: {
+                user: { 
+                    select: { 
+                        id: true, 
+                        email: true, 
+                        firstName: true, 
+                        lastName: true, 
+                        avatarUrl: true 
+                    } 
+                }
+            }
+        });
+
+        const formattedContacts = acceptedContacts.map(c => 
+            c.userId === userId ? c.contact : c.user
+        );
+
+        res.status(200).json({
+            contacts: formattedContacts,
+            requests: pendingRequests.map(r => ({ requestId: r.id, user: r.user }))
+        });
+    } catch (error) {
+        console.error('Помилка отримання контактів:', error);
+        res.status(500).json({ message: 'Помилка сервера' });
+    }
+};
+
+/**
+ * @brief Accepts or declines an incoming contact request.
+ * @param {Object} req - HTTP request (params: requestId, body: action).
+ * @param {Object} res - HTTP response.
+ * @returns {Promise&lt;void>}
+ */
+const respondToRequest = async (req, res) => {
+    try {
+        const { requestId } = req.params;
+        const { action } = req.body;
+        const userId = req.user.id;
+
+        const request = await prisma.contact.findUnique({ where: { id: requestId } });
+
+        if (!request || request.contactId !== userId) {
+            return res.status(404).json({ message: 'Запит не знайдено' });
+        }
+
+        if (action === 'ACCEPT') {
+            await prisma.contact.update({
+                where: { id: requestId },
+                data: { status: 'ACCEPTED' }
+            });
+            return res.status(200).json({ message: 'Запит прийнято' });
+        } else if (action === 'REJECT') {
+            await prisma.contact.delete({ where: { id: requestId } });
+            return res.status(200).json({ message: 'Запит відхилено' });
+        }
+
+        res.status(400).json({ message: 'Невідома дія' });
+    } catch (error) {
+        console.error('Помилка відповіді на запит:', error);
+        res.status(500).json({ message: 'Помилка сервера' });
+    }
+};
+/**
+ * @brief Removes a contact from the user's contact list.
+ * @param {Object} req - HTTP request (params: id).
+ * @param {Object} res - HTTP response.
+ * @returns {Promise&lt;void>}
+ */
+const deleteContact = async (req, res) => {
+    try {
+        const targetId = req.params.id;
+        const myId = req.user.id;
+
+        await prisma.contact.deleteMany({
+            where: {
+                OR: [
+                    { userId: myId, contactId: targetId },
+                    { userId: targetId, contactId: myId }
+                ]
+            }
+        });
+        res.status(200).json({ message: 'Контакт успішно видалено' });
+    } catch (error) {
+        console.error('Помилка видалення контакту:', error);
+        res.status(500).json({ message: 'Помилка сервера при видаленні' });
+    }
+};
+module.exports = { searchUser, addContact, getContacts, respondToRequest, deleteContact };</code></pre>
+        </article>
+    </section>
+
+
+
+
+</div>
+
+<nav>
+    <h2><a href="index.html">Home</a></h2><h3>Global</h3><ul><li><a href="global.html#ActionMenu">ActionMenu</a></li><li><a href="global.html#AudioGridCover">AudioGridCover</a></li><li><a href="global.html#addContact">addContact</a></li><li><a href="global.html#authMiddleware">authMiddleware</a></li><li><a href="global.html#cacheMiddleware">cacheMiddleware</a></li><li><a href="global.html#checkCooldown">checkCooldown</a></li><li><a href="global.html#confirmEmailChange">confirmEmailChange</a></li><li><a href="global.html#createFolder">createFolder</a></li><li><a href="global.html#deleteAccount">deleteAccount</a></li><li><a href="global.html#deleteContact">deleteContact</a></li><li><a href="global.html#deleteFile">deleteFile</a></li><li><a href="global.html#deleteFolder">deleteFolder</a></li><li><a href="global.html#downloadBulkFiles">downloadBulkFiles</a></li><li><a href="global.html#downloadFile">downloadFile</a></li><li><a href="global.html#downloadPublicFile">downloadPublicFile</a></li><li><a href="global.html#formatBytes">formatBytes</a></li><li><a href="global.html#formatDateTime">formatDateTime</a></li><li><a href="global.html#formatETA">formatETA</a></li><li><a href="global.html#getAvatarLetter">getAvatarLetter</a></li><li><a href="global.html#getContacts">getContacts</a></li><li><a href="global.html#getFileAccessList">getFileAccessList</a></li><li><a href="global.html#getFileExtension">getFileExtension</a></li><li><a href="global.html#getFileIcon">getFileIcon</a></li><li><a href="global.html#getFolderAccessList">getFolderAccessList</a></li><li><a href="global.html#getFolders">getFolders</a></li><li><a href="global.html#getMyFiles">getMyFiles</a></li><li><a href="global.html#getProfile">getProfile</a></li><li><a href="global.html#getPublicFileInfo">getPublicFileInfo</a></li><li><a href="global.html#getSharedFiles">getSharedFiles</a></li><li><a href="global.html#getSharedFolders">getSharedFolders</a></li><li><a href="global.html#googleAuth">googleAuth</a></li><li><a href="global.html#login">login</a></li><li><a href="global.html#moveFile">moveFile</a></li><li><a href="global.html#register">register</a></li><li><a href="global.html#renameFile">renameFile</a></li><li><a href="global.html#renameFolder">renameFolder</a></li><li><a href="global.html#requestEmailChange">requestEmailChange</a></li><li><a href="global.html#requestPasswordReset">requestPasswordReset</a></li><li><a href="global.html#resendVerification">resendVerification</a></li><li><a href="global.html#resetPassword">resetPassword</a></li><li><a href="global.html#respondToRequest">respondToRequest</a></li><li><a href="global.html#revokeAccess">revokeAccess</a></li><li><a href="global.html#revokeFolderAccess">revokeFolderAccess</a></li><li><a href="global.html#savePublicFile">savePublicFile</a></li><li><a href="global.html#searchUser">searchUser</a></li><li><a href="global.html#sendEmail">sendEmail</a></li><li><a href="global.html#shareFolderWithContact">shareFolderWithContact</a></li><li><a href="global.html#shareFolderWithEmail">shareFolderWithEmail</a></li><li><a href="global.html#shareWithContact">shareWithContact</a></li><li><a href="global.html#shareWithEmail">shareWithEmail</a></li><li><a href="global.html#togglePublicLink">togglePublicLink</a></li><li><a href="global.html#updateProfile">updateProfile</a></li><li><a href="global.html#uploadFile">uploadFile</a></li><li><a href="global.html#verifyEmailCode">verifyEmailCode</a></li></ul>
+</nav>
+
+<br class="clear">
+
+<footer>
+    Documentation generated by <a href="https://github.com/jsdoc/jsdoc">JSDoc 4.0.5</a> on Fri Dec 11 2026 10:28:52 GMT+0200 (Eastern European Standard Time)
+</footer>
+
+<script> prettyPrint(); </script>
+<script src="scripts/linenumber.js"> </script>
+</body>
+</html>

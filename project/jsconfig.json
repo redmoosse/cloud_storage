@@ -1,0 +1,10 @@
+{
+  "compilerOptions": {
+    "target": "ES6",
+    "checkJs": false
+  },
+  "typeAcquisition": {
+    "include": ["node"]
+  },
+  "include": ["src/**/*", "prisma/**/*", "*"]
+}

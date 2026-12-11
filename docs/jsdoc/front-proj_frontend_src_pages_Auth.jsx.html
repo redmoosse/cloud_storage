@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>JSDoc: Source: front-proj/frontend/src/pages/Auth.jsx</title>
+
+    <script src="scripts/prettify/prettify.js"> </script>
+    <script src="scripts/prettify/lang-css.js"> </script>
+    <!--[if lt IE 9]>
+      <script src="//html5shiv.googlecode.com/svn/trunk/html5.js"></script>
+    <![endif]-->
+    <link type="text/css" rel="stylesheet" href="styles/prettify-tomorrow.css">
+    <link type="text/css" rel="stylesheet" href="styles/jsdoc-default.css">
+</head>
+
+<body>
+
+<div id="main">
+
+    <h1 class="page-title">Source: front-proj/frontend/src/pages/Auth.jsx</h1>
+
+    
+
+
+
+    
+    <section>
+        <article>
+            <pre class="prettyprint source linenums"><code>import React, { useState, useEffect } from 'react';
+import axios from 'axios';
+import { useNavigate, useLocation } from 'react-router-dom';
+import { CheckCircle, XCircle, MailOpen, KeyRound } from 'lucide-react';
+import { GoogleLogin } from '@react-oauth/google';
+
+/**
+ * @file Auth.jsx
+ * @brief Login, registration, Google OAuth2, and password recovery page.
+ */
+
+/**
+ * @brief User authentication page component.
+ * @returns {JSX.Element}
+ */
+export default function Auth() {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const searchParams = new URLSearchParams(location.search);
+  const redirectUrl = searchParams.get('redirect') || '/dashboard';
+
+  useEffect(() => { if (localStorage.getItem('token')) navigate(redirectUrl); }, [navigate, redirectUrl]);
+
+  const [authMode, setAuthMode] = useState('login'); 
+  const [registerStep, setRegisterStep] = useState('idle'); 
+  
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [firstName, setFirstName] = useState('');
+  const [lastName, setLastName] = useState('');
+  const [dob, setDob] = useState('');
+  const [verificationCode, setVerificationCode] = useState('');
+  
+  const [cooldown, setCooldown] = useState(0);
+  const [isLoading, setIsLoading] = useState(false);
+
+  const [captchaStatus, setCaptchaStatus] = useState('idle'); 
+
+  const [toast, setToast] = useState(null); 
+  const showToast = (msg, type = 'success') => { setToast({ message: msg, type }); setTimeout(() => setToast(null), 3500); };
+
+  const validateName = (name) => /^[a-zA-Zа-яА-ЯіІїЇєЄґҐ\s'-]+$/.test(name);
+  const validateEmail = (mail) => /^[a-zA-Z0-9._-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,10}$/.test(mail);
+
+  useEffect(() => {
+    if (cooldown > 0) {
+      const timer = setTimeout(() => setCooldown(cooldown - 1), 1000);
+      return () => clearTimeout(timer);
+    }
+  }, [cooldown]);
+
+  useEffect(() => {
+    if (authMode === 'register') {
+      setCaptchaStatus('idle');
+    }
+  }, [authMode]);
+
+  const handleCaptchaClick = () => {
+    if (captchaStatus !== 'idle') return;
+    
+    setCaptchaStatus('verifying');
+    
+    const randomDelay = Math.floor(Math.random() * 1000) + 1000;
+    setTimeout(() => {
+      setCaptchaStatus('verified');
+    }, randomDelay);
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (isLoading) return;
+    setIsLoading(true);
+    try {
+      if (authMode === 'login') {
+        const response = await axios.post('/api/users/login', { email, password });
+        localStorage.setItem('token', response.data.token);
+        navigate(redirectUrl);
+      } else if (authMode === 'register') {
+        if (!validateName(firstName)) return showToast("Ім'я може містити лише літери!", 'error');
+        if (lastName &amp;&amp; !validateName(lastName)) return showToast("Прізвище може містити лише літери!", 'error');
+        if (!validateEmail(email)) return showToast("Введіть коректний email!", 'error');
+        if (dob) {
+          const year = dob.split('-')[0];
+          if (year.length > 4 || parseInt(year) &lt; 1900 || parseInt(year) > new Date().getFullYear()) 
+            return showToast("Введіть реальний рік народження!", 'error');
+        }
+        if (password !== confirmPassword) return showToast('Паролі не співпадають!', 'error');
+        
+        if (captchaStatus !== 'verified') {
+          return showToast('Будь ласка, підтвердіть, що ви не робот!', 'error');
+        }
+
+        await axios.post('/api/users/register', { email, password, firstName, lastName, dob });
+        showToast('Код надіслано на вашу пошту!');
+        setRegisterStep('verify'); 
+        setCooldown(60); 
+      }
+    } catch (error) { 
+      showToast(error.response?.data?.message || 'Помилка', 'error'); 
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleVerify = async () => {
+    if (verificationCode.length !== 6) return showToast('Введіть 6 цифр коду', 'error');
+    if (isLoading) return;
+    setIsLoading(true);
+    try {
+      const response = await axios.post('/api/users/verify-code', { email, code: verificationCode });
+      localStorage.setItem('token', response.data.token);
+      showToast('Успішно! Входимо...');
+      navigate(redirectUrl);
+    } catch (error) { showToast(error.response?.data?.message || 'Невірний код', 'error'); } finally { setIsLoading(false); }
+  };
+
+  const handleResendCode = async () => {
+    if (cooldown > 0 || isLoading) return;
+    setIsLoading(true);
+    try {
+      await axios.post('/api/users/resend-code', { email });
+      showToast('Новий код надіслано!', 'success');
+      setCooldown(60);
+    } catch (error) { showToast(error.response?.data?.message || 'Помилка', 'error'); } finally { setIsLoading(false); }
+  };
+
+  const handleGoogleSuccess = async (credentialResponse) => {
+    if (isLoading) return;
+    setIsLoading(true);
+    try {
+      const res = await axios.post('/api/users/google', { credential: credentialResponse.credential });
+      localStorage.setItem('token', res.data.token);
+      showToast('Успішний вхід через Google!');
+      navigate(redirectUrl);
+    } catch (error) { 
+      console.error("Деталі помилки Google:", error);
+      showToast(error.response?.data?.message || 'Помилка входу через Google', 'error'); 
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleRequestPasswordReset = async (e) => {
+    e.preventDefault();
+    if (!validateEmail(email)) return showToast("Введіть коректний email!", 'error');
+    if (isLoading) return;
+    setIsLoading(true);
+    try {
+      await axios.post('/api/users/forgot-password', { email });
+      showToast('Код надіслано на пошту!');
+      setAuthMode('forgot_reset');
+      setVerificationCode(''); setPassword(''); setConfirmPassword('');
+      setCooldown(60);
+    } catch (error) { showToast(error.response?.data?.message || 'Помилка', 'error'); } finally { setIsLoading(false); }
+  };
+
+  const handleResetPassword = async (e) => {
+    e.preventDefault();
+    if (verificationCode.length !== 6) return showToast('Введіть 6 цифр коду', 'error');
+    if (password !== confirmPassword) return showToast('Нові паролі не співпадають!', 'error');
+    if (password.length &lt; 6) return showToast('Пароль має містити мінімум 6 символів!', 'error');
+    if (isLoading) return;
+    setIsLoading(true);
+
+    try {
+      await axios.post('/api/users/reset-password', { email, code: verificationCode, newPassword: password });
+      showToast('Пароль успішно змінено!', 'success');
+      setAuthMode('login');
+      setPassword(''); setConfirmPassword(''); setVerificationCode('');
+    } catch (error) { showToast(error.response?.data?.message || 'Невірний код', 'error'); } finally { setIsLoading(false); }
+  };
+
+  return (
+    &lt;div className="min-h-screen bg-slate-50 flex items-center justify-center p-4 relative">
+      &lt;div className="bg-white p-8 rounded-3xl shadow-xl w-full max-w-md border border-slate-100">
+        
+        &lt;h2 className="text-3xl font-black text-slate-800 mb-6 text-center">
+          {authMode === 'login' &amp;&amp; 'Вхід'}
+          {authMode === 'register' &amp;&amp; 'Створити акаунт'}
+          {(authMode === 'forgot_email' || authMode === 'forgot_reset') &amp;&amp; 'Відновлення пароля'}
+        &lt;/h2>
+        
+        {(authMode === 'login' || authMode === 'register') &amp;&amp; (
+          &lt;>
+            &lt;form onSubmit={handleSubmit} className={`space-y-4 ${registerStep === 'verify' ? 'opacity-50 pointer-events-none' : ''}`}>
+              {authMode === 'register' &amp;&amp; (
+                &lt;div className="flex gap-3">
+                  &lt;input type="text" placeholder="Ім'я" required value={firstName} onChange={(e) => 
+                    setFirstName(e.target.value.replace(/[^a-zA-Zа-яА-ЯіІїЇєЄґҐ\s'-]/g, ''))} 
+                    className="w-full px-4 py-3 border-2 border-slate-200 rounded-2xl outline-none focus:border-indigo-400 transition-colors" />
+                  &lt;input type="text" placeholder="Прізвище" value={lastName} onChange={(e) => 
+                    setLastName(e.target.value.replace(/[^a-zA-Zа-яА-ЯіІїЇєЄґҐ\s'-]/g, ''))} 
+                    className="w-full px-4 py-3 border-2 border-slate-200 rounded-2xl outline-none focus:border-indigo-400 transition-colors" />
+                &lt;/div>
+              )}
+              {authMode === 'register' &amp;&amp; &lt;input type="date" max="9999-12-31" required value={dob} onChange={(e) => 
+                setDob(e.target.value)} className="w-full px-4 py-3 border-2 border-slate-200 rounded-2xl outline-none 
+                focus:border-indigo-400 transition-colors" />}
+              
+              &lt;input type="email" placeholder="Email" required value={email} onChange={(e) => 
+                setEmail(e.target.value)} className="w-full px-4 py-3 border-2 border-slate-200 rounded-2xl outline-none 
+                focus:border-indigo-400 transition-colors" />
+              
+              &lt;div className="relative">
+                &lt;input type="password" placeholder="Пароль" required value={password} onChange={(e) => 
+                  setPassword(e.target.value)} className="w-full px-4 py-3 border-2 border-slate-200 rounded-2xl 
+                  outline-none focus:border-indigo-400 transition-colors" />
+                {authMode === 'login' &amp;&amp; (
+                  &lt;button type="button" onClick={() => { 
+                    setAuthMode('forgot_email'); 
+                    setPassword(''); }} className="absolute right-2 top-1/2 -translate-y-1/2 text-xs font-bold text-indigo-600 
+                    hover:text-indigo-800 bg-white px-2 py-1 rounded-lg border-none cursor-pointer">Забули пароль?&lt;/button>
+                )}
+              &lt;/div>
+              
+              {authMode === 'register' &amp;&amp; (
+                &lt;>
+                  &lt;input type="password" placeholder="Повторіть пароль" required value={confirmPassword} onChange={(e) => 
+                    setConfirmPassword(e.target.value)} className="w-full px-4 py-3 border-2 border-slate-200 rounded-2xl 
+                    outline-none focus:border-indigo-400 transition-colors" />
+                  
+                  &lt;div className="flex justify-center mt-2 mb-2">
+                    &lt;div 
+                      onClick={handleCaptchaClick}
+                      className="bg-[#f9f9f9] border border-[#d3d3d3] rounded-[3px] p-4 flex items-center justify-between w-full 
+                      shadow-sm hover:shadow-md transition-shadow"
+                      style={{ cursor: captchaStatus === 'idle' ? 'pointer' : 'default' }}
+                    >
+                      &lt;div className="flex items-center gap-3">
+                        &lt;div className="w-8 h-8 flex items-center justify-center">
+                          {captchaStatus === 'idle' &amp;&amp; (
+                            &lt;div className="w-7 h-7 border-2 border-[#c1c1c1] bg-white rounded-[2px] hover:border-[#b2b2b2] transition-colors">&lt;/div>
+                          )}
+                          
+                          {captchaStatus === 'verifying' &amp;&amp; (
+                            &lt;div className="w-7 h-7 border-[3px] border-t-[#4a90e2] border-r-transparent border-b-transparent 
+                            border-l-transparent rounded-full animate-spin">&lt;/div>
+                          )}
+                          
+                          {captchaStatus === 'verified' &amp;&amp; (
+                            &lt;CheckCircle size={32} className="text-[#009e55] fill-white" />
+                          )}
+                        &lt;/div>
+                        &lt;span className="text-[14px] text-[#222] font-medium" style={{ fontFamily: "Roboto, helvetica, arial, sans-serif" }}>
+                          Я не робот
+                        &lt;/span>
+                      &lt;/div>
+                      
+                      &lt;div className="flex flex-col items-center justify-center pt-1">
+                        &lt;img 
+                          src="https://www.gstatic.com/recaptcha/api2/logo_48.png" 
+                          alt="reCAPTCHA" 
+                          className="w-8 h-8 object-contain mb-1" 
+                        />
+                        &lt;div className="text-[10px] text-[#555] flex flex-col items-center leading-tight">
+                          &lt;span>reCAPTCHA&lt;/span>
+                          &lt;div className="flex gap-1 mt-0.5">
+                            &lt;span className="hover:underline cursor-pointer">Конфіденційність&lt;/span> - 
+                            &lt;span className="hover:underline cursor-pointer">Умови&lt;/span>
+                          &lt;/div>
+                        &lt;/div>
+                      &lt;/div>
+                    &lt;/div>
+                  &lt;/div>
+                &lt;/>
+              )}
+
+              {registerStep === 'idle' &amp;&amp; (
+                &lt;button type="submit" disabled={isLoading} className={`w-full ${isLoading ? 'bg-indigo-400' : 'bg-indigo-600 hover:bg-indigo-700'} text-white font-black py-4 rounded-2xl 
+                mt-6 shadow-lg border-none cursor-pointer transition-colors`}>
+                  {isLoading ? 'Завантаження...' : (authMode === 'login' ? 'Увійти' : 'Зареєструватися')}
+                &lt;/button>
+              )}
+            &lt;/form>
+
+            {authMode === 'register' &amp;&amp; registerStep === 'verify' &amp;&amp; (
+              &lt;div className="mt-4 p-4 bg-indigo-50 border border-indigo-100 rounded-2xl relative z-10 bg-white 
+              shadow-xl animate-in fade-in slide-in-from-top-2">
+                &lt;p className="text-center text-slate-600 text-sm font-bold mb-3">На пошту &lt;span className="text-indigo-600">{email}
+                  &lt;/span> надіслано код.&lt;/p>
+                &lt;div className="flex gap-2">
+                  &lt;input type="text" maxLength="6" placeholder="000000" required value={verificationCode} onChange={(e) => 
+                    setVerificationCode(e.target.value)} 
+                    className="flex-1 px-4 py-3 border-2 border-indigo-200 rounded-xl outline-none font-black 
+                    tracking-widest text-center text-lg focus:border-indigo-500" />
+                  &lt;button type="button" onClick={handleVerify} disabled={isLoading} 
+                  className={`bg-emerald-500 hover:bg-emerald-600 disabled:bg-emerald-300 text-white px-6 py-3 rounded-xl font-black border-none cursor-pointer 
+                  transition-colors`}>{isLoading ? '...' : 'ОК'}&lt;/button>
+                &lt;/div>
+                &lt;div className="flex flex-col items-center mt-4 gap-2">
+                  &lt;button type="button" onClick={handleResendCode} disabled={cooldown > 0 || isLoading} 
+                  className="text-indigo-600 text-sm font-black disabled:text-slate-400 bg-transparent border-none cursor-pointer">
+                    {cooldown > 0 ? `Відправити код ще раз (${cooldown}с)` : 'Відправити код ще раз'}
+                  &lt;/button>
+                  &lt;button type="button" onClick={() => { setRegisterStep('idle'); setVerificationCode(''); 
+                    setCooldown(0); setCaptchaStatus('idle'); }} 
+                    className="text-slate-400 text-xs font-bold hover:text-slate-600 
+                    bg-transparent border-none cursor-pointer">Скасувати та змінити дані&lt;/button>
+                &lt;/div>
+              &lt;/div>
+            )}
+
+            {registerStep === 'idle' &amp;&amp; (
+              &lt;>
+                &lt;div className="relative mt-8 mb-6">
+                  &lt;div className="absolute inset-0 flex items-center">
+                    &lt;div className="w-full border-t border-slate-200">
+                    &lt;/div>
+                  &lt;/div>
+                  &lt;div className="relative flex justify-center text-sm">
+                    &lt;span className="bg-white px-4 font-black text-slate-400 uppercase tracking-widest text-xs">Або&lt;/span>
+                  &lt;/div>
+                &lt;/div>
+                &lt;div className="flex justify-center">
+                  &lt;GoogleLogin onSuccess={handleGoogleSuccess} onError={() => 
+                    showToast('Google авторизація не вдалася', 'error')} theme="filled_blue" shape="pill" 
+                    text={authMode === 'login' ? "signin_with" : "signup_with"} />
+                &lt;/div>
+                
+                &lt;p className="mt-8 text-center text-slate-500 font-medium text-sm">
+                  {authMode === 'login' ? 'Ще немає акаунту? ' : 'Вже маєте акаунт? '}
+                  &lt;button onClick={() => { setAuthMode(authMode === 'login' ? 'register' : 'login'); 
+                    setRegisterStep('idle'); setVerificationCode(''); }} 
+                    className="text-indigo-600 font-bold hover:underline border-none bg-transparent cursor-pointer">
+                    {authMode === 'login' ? 'Створити' : 'Увійти'}
+                  &lt;/button>
+                &lt;/p>
+              &lt;/>
+            )}
+          &lt;/>
+        )}
+
+        {authMode === 'forgot_email' &amp;&amp; (
+          &lt;form onSubmit={handleRequestPasswordReset} className="space-y-4 animate-in fade-in slide-in-from-right-4">
+            &lt;p className="text-center text-slate-500 text-sm font-medium mb-6">
+              Введіть email, який ви ввели при реєстрації. Ми надішлемо вам 6-значний код для відновлення доступу.
+            &lt;/p>
+            &lt;input type="email" placeholder="Ваш Email" required value={email} onChange={(e) => 
+              setEmail(e.target.value)} 
+              className="w-full px-4 py-3 border-2 border-slate-200 rounded-2xl outline-none focus:border-indigo-400 transition-colors" />
+            &lt;button type="submit" disabled={cooldown > 0 || isLoading} 
+            className="w-full bg-indigo-600 hover:bg-indigo-700 disabled:bg-indigo-400 text-white font-black py-4 rounded-2xl mt-4 shadow-lg 
+            border-none cursor-pointer transition-colors">
+              {isLoading ? 'Відправка...' : (cooldown > 0 ? `Зачекайте ${cooldown}с` : 'Надіслати код')}
+            &lt;/button>
+            &lt;button type="button" onClick={() => setAuthMode('login')} 
+            className="w-full mt-4 text-slate-400 font-bold hover:text-slate-600 bg-transparent 
+            border-none cursor-pointer transition-colors">Повернутися до входу&lt;/button>
+          &lt;/form>
+        )}
+
+        {authMode === 'forgot_reset' &amp;&amp; (
+          &lt;form onSubmit={handleResetPassword} className="space-y-4 animate-in fade-in slide-in-from-right-4">
+            &lt;div className="flex flex-col items-center justify-center mb-6">
+              &lt;MailOpen size={48} className="text-indigo-500 mb-2" />
+              &lt;p className="text-center text-slate-600 text-sm font-bold">Код надіслано на &lt;span className="text-indigo-600">{email}&lt;/span>&lt;/p>
+            &lt;/div>
+            &lt;input type="text" maxLength="6" placeholder="Код з листа (6 цифр)" required value={verificationCode} onChange={(e) => 
+              setVerificationCode(e.target.value)} className="w-full px-4 py-3 text-center tracking-widest border-2 
+              border-indigo-200 rounded-2xl outline-none focus:border-indigo-500 font-black text-xl transition-colors" />
+            &lt;input type="password" placeholder="Новий пароль" required value={password} onChange={(e) => 
+              setPassword(e.target.value)} className="w-full px-4 py-3 border-2 border-slate-200 rounded-2xl 
+              outline-none focus:border-indigo-400 transition-colors" />
+            &lt;input type="password" placeholder="Повторіть новий пароль" required value={confirmPassword} onChange={(e) => 
+              setConfirmPassword(e.target.value)} className="w-full px-4 py-3 border-2 border-slate-200 rounded-2xl 
+              outline-none focus:border-indigo-400 transition-colors" />
+            
+            &lt;button type="submit" disabled={isLoading} className="w-full bg-emerald-500 hover:bg-emerald-600 disabled:bg-emerald-300 text-white font-black py-4 
+            rounded-2xl mt-4 shadow-lg border-none cursor-pointer transition-colors flex items-center justify-center gap-2">
+              &lt;KeyRound size={20} /> {isLoading ? 'Збереження...' : 'Зберегти новий пароль'}
+            &lt;/button>
+            &lt;button type="button" onClick={() => setAuthMode('login')} className="w-full mt-4 text-slate-400 font-bold 
+            hover:text-slate-600 bg-transparent border-none cursor-pointer transition-colors">Скасувати&lt;/button>
+          &lt;/form>
+        )}
+
+      &lt;/div>
+
+      {toast &amp;&amp; (
+        &lt;div className="fixed bottom-10 left-1/2 transform -translate-x-1/2 z-[200] bg-[#1a1a1a] text-white 
+        px-6 py-3.5 rounded-full shadow-2xl flex items-center gap-3 animate-in fade-in slide-in-from-bottom-8">
+          {toast.type === 'error' ? &lt;XCircle className="text-rose-500" size={20} /> : &lt;CheckCircle className="text-[#00d084]" size={20} />}
+          &lt;span className="font-bold text-sm tracking-wide">{toast.message}&lt;/span>
+        &lt;/div>
+      )}
+    &lt;/div>
+  );
+}</code></pre>
+        </article>
+    </section>
+
+
+
+
+</div>
+
+<nav>
+    <h2><a href="index.html">Home</a></h2><h3>Global</h3><ul><li><a href="global.html#ActionMenu">ActionMenu</a></li><li><a href="global.html#AudioGridCover">AudioGridCover</a></li><li><a href="global.html#addContact">addContact</a></li><li><a href="global.html#authMiddleware">authMiddleware</a></li><li><a href="global.html#cacheMiddleware">cacheMiddleware</a></li><li><a href="global.html#checkCooldown">checkCooldown</a></li><li><a href="global.html#confirmEmailChange">confirmEmailChange</a></li><li><a href="global.html#createFolder">createFolder</a></li><li><a href="global.html#deleteAccount">deleteAccount</a></li><li><a href="global.html#deleteContact">deleteContact</a></li><li><a href="global.html#deleteFile">deleteFile</a></li><li><a href="global.html#deleteFolder">deleteFolder</a></li><li><a href="global.html#downloadBulkFiles">downloadBulkFiles</a></li><li><a href="global.html#downloadFile">downloadFile</a></li><li><a href="global.html#downloadPublicFile">downloadPublicFile</a></li><li><a href="global.html#formatBytes">formatBytes</a></li><li><a href="global.html#formatDateTime">formatDateTime</a></li><li><a href="global.html#formatETA">formatETA</a></li><li><a href="global.html#getAvatarLetter">getAvatarLetter</a></li><li><a href="global.html#getContacts">getContacts</a></li><li><a href="global.html#getFileAccessList">getFileAccessList</a></li><li><a href="global.html#getFileExtension">getFileExtension</a></li><li><a href="global.html#getFileIcon">getFileIcon</a></li><li><a href="global.html#getFolderAccessList">getFolderAccessList</a></li><li><a href="global.html#getFolders">getFolders</a></li><li><a href="global.html#getMyFiles">getMyFiles</a></li><li><a href="global.html#getProfile">getProfile</a></li><li><a href="global.html#getPublicFileInfo">getPublicFileInfo</a></li><li><a href="global.html#getSharedFiles">getSharedFiles</a></li><li><a href="global.html#getSharedFolders">getSharedFolders</a></li><li><a href="global.html#googleAuth">googleAuth</a></li><li><a href="global.html#login">login</a></li><li><a href="global.html#moveFile">moveFile</a></li><li><a href="global.html#register">register</a></li><li><a href="global.html#renameFile">renameFile</a></li><li><a href="global.html#renameFolder">renameFolder</a></li><li><a href="global.html#requestEmailChange">requestEmailChange</a></li><li><a href="global.html#requestPasswordReset">requestPasswordReset</a></li><li><a href="global.html#resendVerification">resendVerification</a></li><li><a href="global.html#resetPassword">resetPassword</a></li><li><a href="global.html#respondToRequest">respondToRequest</a></li><li><a href="global.html#revokeAccess">revokeAccess</a></li><li><a href="global.html#revokeFolderAccess">revokeFolderAccess</a></li><li><a href="global.html#savePublicFile">savePublicFile</a></li><li><a href="global.html#searchUser">searchUser</a></li><li><a href="global.html#sendEmail">sendEmail</a></li><li><a href="global.html#shareFolderWithContact">shareFolderWithContact</a></li><li><a href="global.html#shareFolderWithEmail">shareFolderWithEmail</a></li><li><a href="global.html#shareWithContact">shareWithContact</a></li><li><a href="global.html#shareWithEmail">shareWithEmail</a></li><li><a href="global.html#togglePublicLink">togglePublicLink</a></li><li><a href="global.html#updateProfile">updateProfile</a></li><li><a href="global.html#uploadFile">uploadFile</a></li><li><a href="global.html#verifyEmailCode">verifyEmailCode</a></li></ul>
+</nav>
+
+<br class="clear">
+
+<footer>
+    Documentation generated by <a href="https://github.com/jsdoc/jsdoc">JSDoc 4.0.5</a> on Fri Dec 11 2026 10:28:52 GMT+0200 (Eastern European Standard Time)
+</footer>
+
+<script> prettyPrint(); </script>
+<script src="scripts/linenumber.js"> </script>
+</body>
+</html>
